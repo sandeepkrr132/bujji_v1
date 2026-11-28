@@ -1,0 +1,6 @@
+{
+  "name": "Bujji (బుజ్జి)",
+  "description": "Telugu-first voice companion for elderly and less tech-savvy smartphone users to call saved contacts and read messages aloud.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
