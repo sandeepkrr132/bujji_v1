@@ -197,6 +197,10 @@ const NATURAL_WORD_OVERRIDES: Array<[RegExp, string]> = [
   [/వినిపించలేదు/g, 'vinipinchaledu'],
   [/స్పష్టంగా/g, 'spashtamgaa'],
   [/మళ్ళీ/g, 'mallee'],
+  [/బీప్/g, 'beep'],
+  [/వచ్చిన/g, 'vachina'],
+  [/తర్వాత/g, 'tarvatha'],
+  [/మాట్లాడండి/g, 'maatlaadandi'],
 ];
 
 const DEVANAGARI_WORD_OVERRIDES: Array<[RegExp, string]> = [

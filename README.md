@@ -143,7 +143,7 @@ Place generated `.mp3` files inside `public/audio/` using these exact filenames:
 | Phrase Key | File Path | Telugu Text |
 | :--- | :--- | :--- |
 | `greeting_intro` | `public/audio/greeting_intro.mp3` | నమస్కారం! మీరు "అమ్మకి ఫోన్ చేయి" లేదా "మెసేజ్ చదువు" అని చెప్పవచ్చు. |
-| `welcome_prompt` | `public/audio/welcome_prompt.mp3` | నమస్కారం, నేను బుజ్జిని. ఫోన్ చేయాలా, మెసేజ్ చదవాలా? |
+| `welcome_prompt` | `public/audio/welcome_prompt.mp3` | నమస్కారం, నేను బుజ్జిని. ఫోన్ చేయాలా, మెసేజ్ చదవాలా? బీప్ వచ్చిన తర్వాత మాట్లాడండి. |
 | `anything_else` | `public/audio/anything_else.mp3` | ఇంకేమైనా కావాలా? |
 | `tap_again_if_needed` | `public/audio/tap_again_if_needed.mp3` | అవసరమైతే మళ్ళీ నొక్కండి |
 | `ask_who_to_call` | `public/audio/ask_who_to_call.mp3` | ఎవరికి ఫోన్ చేయాలి? |

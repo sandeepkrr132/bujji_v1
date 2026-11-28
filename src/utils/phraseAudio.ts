@@ -20,7 +20,7 @@ export const PHRASE_CATALOG: PhraseCatalogEntry[] = [
   {
     key: 'welcome_prompt',
     filePath: 'public/audio/welcome_prompt.mp3',
-    teluguText: 'నమస్కారం, నేను బుజ్జిని. ఫోన్ చేయాలా, మెసేజ్ చదవాలా?',
+    teluguText: 'నమస్కారం, నేను బుజ్జిని. ఫోన్ చేయాలా, మెసేజ్ చదవాలా? బీప్ వచ్చిన తర్వాత మాట్లాడండి.',
     description: 'Spoken on first tap anywhere on screen before auto-listening',
   },
   {

@@ -35,12 +35,15 @@ import {
 import { createAppFeedback } from './utils/errorMessages';
 import { PHRASE_KEYS } from './utils/phraseAudio';
 import {
+  ensureMicPermissionOnce,
   isSpeechRecognitionSupported,
   startVoiceRecognition,
+  unlockListeningBeep,
   type RecognitionLocale,
   type VoiceRecognitionSession,
 } from './utils/speechRecognition';
 import {
+  isCurrentlySpeaking,
   isSpeechSynthesisSupported,
   resolveVoiceAvailability,
   speakText,
@@ -52,6 +55,8 @@ const INITIAL_RESPONSE_TE =
   'ప్రారంభించడానికి స్క్రీన్ మీద ఎక్కడైనా నొక్కండి.';
 const INITIAL_RESPONSE_EN =
   'Tap anywhere on the screen to start — Bujji will greet you and listen automatically.';
+
+const POST_SPEECH_LISTEN_DELAY_MS = 300;
 
 const EMPTY_MESSAGE_PROMPT: MessagePromptState = {
   awaitingNextConfirmation: false,
@@ -100,6 +105,7 @@ export default function App() {
   const activePanelRef = useRef<ActivePanel | null>(null);
   const flowSessionIdRef = useRef<number>(0);
   const telCheckTimerRef = useRef<number | null>(null);
+  const listenDelayTimerRef = useRef<number | null>(null);
 
   const markStarted = useCallback(() => {
     if (!hasStartedRef.current) {
@@ -107,6 +113,8 @@ export default function App() {
       setHasStarted(true);
     }
     unlockSpeechSynthesis();
+    unlockListeningBeep();
+    void ensureMicPermissionOnce();
   }, []);
 
   const updateActivePanel = useCallback((panel: ActivePanel | null) => {
@@ -141,6 +149,13 @@ export default function App() {
     if (telCheckTimerRef.current !== null) {
       window.clearTimeout(telCheckTimerRef.current);
       telCheckTimerRef.current = null;
+    }
+  }, []);
+
+  const clearListenDelayTimer = useCallback(() => {
+    if (listenDelayTimerRef.current !== null) {
+      window.clearTimeout(listenDelayTimerRef.current);
+      listenDelayTimerRef.current = null;
     }
   }, []);
 
@@ -193,8 +208,9 @@ export default function App() {
       recognitionRef.current?.abort();
       stopSpeaking();
       clearTelCheckTimer();
+      clearListenDelayTimer();
     };
-  }, [clearTelCheckTimer]);
+  }, [clearListenDelayTimer, clearTelCheckTimer]);
 
   const speakResponse = useCallback(
     (
@@ -251,9 +267,54 @@ export default function App() {
     [],
   );
 
+  const scheduleListeningAfterSpeech = useCallback(
+    (
+      expectedSessionId: number,
+      onReadyToListen: () => void,
+      onPermissionDenied?: () => void,
+    ) => {
+      clearListenDelayTimer();
+
+      const scheduleCheck = (delayMs: number) => {
+        listenDelayTimerRef.current = window.setTimeout(() => {
+          listenDelayTimerRef.current = null;
+          if (expectedSessionId !== flowSessionIdRef.current) return;
+
+          if (isCurrentlySpeaking()) {
+            scheduleCheck(POST_SPEECH_LISTEN_DELAY_MS);
+            return;
+          }
+
+          void ensureMicPermissionOnce().then((permission) => {
+            if (expectedSessionId !== flowSessionIdRef.current) return;
+            if (isCurrentlySpeaking()) {
+              scheduleCheck(POST_SPEECH_LISTEN_DELAY_MS);
+              return;
+            }
+            if (permission === 'denied') {
+              setListeningState('idle');
+              setListeningPurpose('command');
+              if (onPermissionDenied) {
+                onPermissionDenied();
+              } else {
+                setFeedback(createAppFeedback('MIC_PERMISSION_DENIED'));
+              }
+              return;
+            }
+            onReadyToListen();
+          });
+        }, delayMs);
+      };
+
+      scheduleCheck(POST_SPEECH_LISTEN_DELAY_MS);
+    },
+    [clearListenDelayTimer],
+  );
+
   const goIdleWithTapAgainNotice = useCallback(
     (expectedSessionId: number) => {
       if (expectedSessionId !== flowSessionIdRef.current) return;
+      clearListenDelayTimer();
       recognitionRef.current?.abort();
       followUpSilentRoundsRef.current = 0;
       setListeningState('idle');
@@ -263,18 +324,24 @@ export default function App() {
         sessionId: expectedSessionId,
       });
     },
-    [speakResponse],
+    [clearListenDelayTimer, speakResponse],
   );
 
   const beginFollowUpListen = useCallback(
     (expectedSessionId: number, currentSilentRounds: number) => {
       if (expectedSessionId !== flowSessionIdRef.current) return;
       if (!isSpeechRecognitionSupported()) return;
+      if (isCurrentlySpeaking()) {
+        scheduleListeningAfterSpeech(expectedSessionId, () => {
+          beginFollowUpListen(expectedSessionId, currentSilentRounds);
+        });
+        return;
+      }
 
       followUpSilentRoundsRef.current = currentSilentRounds;
       recognitionRef.current?.abort();
       setListeningPurpose('follow_up_command');
-      setListeningState('listening');
+      setListeningState('starting');
 
       const session = startVoiceRecognition({
         locale,
@@ -320,7 +387,9 @@ export default function App() {
               phraseKey: PHRASE_KEYS.ANYTHING_ELSE,
               sessionId: expectedSessionId,
               onSpeechFinished: () => {
-                beginFollowUpListen(expectedSessionId, nextSilentRounds);
+                scheduleListeningAfterSpeech(expectedSessionId, () => {
+                  beginFollowUpListen(expectedSessionId, nextSilentRounds);
+                });
               },
             });
           } else {
@@ -342,7 +411,7 @@ export default function App() {
 
       recognitionRef.current = session;
     },
-    [goIdleWithTapAgainNotice, locale, speakResponse],
+    [goIdleWithTapAgainNotice, locale, scheduleListeningAfterSpeech, speakResponse],
   );
 
   const askAnythingElseAndListen = useCallback(
@@ -355,17 +424,20 @@ export default function App() {
         phraseKey: PHRASE_KEYS.ANYTHING_ELSE,
         sessionId: expectedSessionId,
         onSpeechFinished: () => {
-          beginFollowUpListen(expectedSessionId, 0);
+          scheduleListeningAfterSpeech(expectedSessionId, () => {
+            beginFollowUpListen(expectedSessionId, 0);
+          });
         },
       });
     },
-    [beginFollowUpListen, speakResponse],
+    [beginFollowUpListen, scheduleListeningAfterSpeech, speakResponse],
   );
 
   const activateBigButtonFallback = useCallback(
     (baseState: CallFlowState, reason: 'mic_blocked' | 'tel_blocked') => {
       flowSessionIdRef.current += 1;
       const sessionId = flowSessionIdRef.current;
+      clearListenDelayTimer();
       recognitionRef.current?.abort();
       setListeningState('idle');
       setListeningPurpose('command');
@@ -382,12 +454,13 @@ export default function App() {
         { phraseKey: PHRASE_KEYS.TAP_BIG_BUTTON, sessionId },
       );
     },
-    [speakResponse, updateCallState],
+    [clearListenDelayTimer, speakResponse, updateCallState],
   );
 
   const activateNextMessageBigButtonFallback = useCallback(() => {
     flowSessionIdRef.current += 1;
     const sessionId = flowSessionIdRef.current;
+    clearListenDelayTimer();
     recognitionRef.current?.abort();
     setListeningState('idle');
     setListeningPurpose('command');
@@ -403,7 +476,7 @@ export default function App() {
       'Tap the large button on the screen.',
       { phraseKey: PHRASE_KEYS.TAP_BIG_BUTTON, sessionId },
     );
-  }, [speakResponse, updateMessagePrompt]);
+  }, [clearListenDelayTimer, speakResponse, updateMessagePrompt]);
 
   const cancelCallWithVoice = useCallback(
     (
@@ -413,6 +486,7 @@ export default function App() {
     ) => {
       flowSessionIdRef.current += 1;
       const sessionId = flowSessionIdRef.current;
+      clearListenDelayTimer();
       recognitionRef.current?.abort();
       clearTelCheckTimer();
       setListeningState('idle');
@@ -432,7 +506,13 @@ export default function App() {
         },
       });
     },
-    [askAnythingElseAndListen, clearTelCheckTimer, speakResponse, updateCallState],
+    [
+      askAnythingElseAndListen,
+      clearListenDelayTimer,
+      clearTelCheckTimer,
+      speakResponse,
+      updateCallState,
+    ],
   );
 
   const stopReadingWithVoice = useCallback(
@@ -443,6 +523,7 @@ export default function App() {
     ) => {
       flowSessionIdRef.current += 1;
       const sessionId = flowSessionIdRef.current;
+      clearListenDelayTimer();
       recognitionRef.current?.abort();
       stopSpeaking();
       setIsSpeaking(false);
@@ -457,7 +538,7 @@ export default function App() {
         },
       });
     },
-    [askAnythingElseAndListen, speakResponse, updateMessagePrompt],
+    [askAnythingElseAndListen, clearListenDelayTimer, speakResponse, updateMessagePrompt],
   );
 
   const executeConfirmedCall = useCallback(
@@ -583,9 +664,24 @@ export default function App() {
         return;
       }
 
+      if (isCurrentlySpeaking()) {
+        scheduleListeningAfterSpeech(
+          expectedSessionId,
+          () => beginAutoListen(purpose, expectedSessionId),
+          () => {
+            if (purpose === 'confirm_next_message') {
+              activateNextMessageBigButtonFallback();
+            } else if (purpose !== 'ask_contact_name') {
+              activateBigButtonFallback(callStateRef.current, 'mic_blocked');
+            }
+          },
+        );
+        return;
+      }
+
       recognitionRef.current?.abort();
       setListeningPurpose(purpose);
-      setListeningState('listening');
+      setListeningState('starting');
 
       const handleUnclearOrSilent = () => {
         if (expectedSessionId !== flowSessionIdRef.current) return;
@@ -617,7 +713,11 @@ export default function App() {
               phraseKey: PHRASE_KEYS.ASK_YES_OR_NO,
               sessionId: expectedSessionId,
               onSpeechFinished: () => {
-                beginAutoListen('confirm_next_message', expectedSessionId);
+                scheduleListeningAfterSpeech(
+                  expectedSessionId,
+                  () => beginAutoListen('confirm_next_message', expectedSessionId),
+                  activateNextMessageBigButtonFallback,
+                );
               },
             });
           } else {
@@ -649,7 +749,11 @@ export default function App() {
             phraseKey: retryKey,
             sessionId: expectedSessionId,
             onSpeechFinished: () => {
-              beginAutoListen(purpose, expectedSessionId);
+              scheduleListeningAfterSpeech(
+                expectedSessionId,
+                () => beginAutoListen(purpose, expectedSessionId),
+                () => activateBigButtonFallback(callStateRef.current, 'mic_blocked'),
+              );
             },
           });
         } else {
@@ -881,6 +985,7 @@ export default function App() {
       executeConfirmedCall,
       findBestContactMatchFromAlternatives,
       locale,
+      scheduleListeningAfterSpeech,
       speakResponse,
       stopReadingWithVoice,
       updateCallState,
@@ -985,15 +1090,21 @@ export default function App() {
             phraseKey: PHRASE_KEYS.ASK_READ_NEXT,
             sessionId: activeSession,
             onSpeechFinished: () => {
-              beginAutoListen('confirm_next_message', activeSession);
+              scheduleListeningAfterSpeech(
+                activeSession,
+                () => beginAutoListen('confirm_next_message', activeSession),
+                activateNextMessageBigButtonFallback,
+              );
             },
           });
         },
       });
     },
     [
+      activateNextMessageBigButtonFallback,
       askAnythingElseAndListen,
       beginAutoListen,
+      scheduleListeningAfterSpeech,
       speakResponse,
       updateActivePanel,
       updateCurrentMessageIndex,
@@ -1231,7 +1342,9 @@ export default function App() {
           phraseKey: PHRASE_KEYS.ASK_WHO_TO_CALL,
           sessionId,
           onSpeechFinished: () => {
-            beginAutoListen('ask_contact_name', sessionId);
+            scheduleListeningAfterSpeech(sessionId, () => {
+              beginAutoListen('ask_contact_name', sessionId);
+            });
           },
         },
       );
@@ -1239,6 +1352,7 @@ export default function App() {
     [
       beginAutoListen,
       clearTelCheckTimer,
+      scheduleListeningAfterSpeech,
       speakResponse,
       updateActivePanel,
       updateCallState,
@@ -1250,6 +1364,7 @@ export default function App() {
       markStarted();
       flowSessionIdRef.current += 1;
       const sessionId = flowSessionIdRef.current;
+      clearListenDelayTimer();
       recognitionRef.current?.abort();
       clearTelCheckTimer();
       setFeedback(null);
@@ -1281,14 +1396,21 @@ export default function App() {
         phraseKey,
         sessionId,
         onSpeechFinished: () => {
-          beginAutoListen('confirm_yes_no', sessionId);
+          scheduleListeningAfterSpeech(
+            sessionId,
+            () => beginAutoListen('confirm_yes_no', sessionId),
+            () => activateBigButtonFallback(callStateRef.current, 'mic_blocked'),
+          );
         },
       });
     },
     [
+      activateBigButtonFallback,
       beginAutoListen,
+      clearListenDelayTimer,
       clearTelCheckTimer,
       markStarted,
+      scheduleListeningAfterSpeech,
       speakResponse,
       updateActivePanel,
       updateCallState,
@@ -1300,6 +1422,7 @@ export default function App() {
       markStarted();
       flowSessionIdRef.current += 1;
       const sessionId = flowSessionIdRef.current;
+      clearListenDelayTimer();
       recognitionRef.current?.abort();
       clearTelCheckTimer();
       setFeedback(null);
@@ -1345,16 +1468,23 @@ export default function App() {
         {
           sessionId,
           onSpeechFinished: () => {
-            beginAutoListen('choose_option', sessionId);
+            scheduleListeningAfterSpeech(
+              sessionId,
+              () => beginAutoListen('choose_option', sessionId),
+              () => activateBigButtonFallback(callStateRef.current, 'mic_blocked'),
+            );
           },
         },
       );
     },
     [
+      activateBigButtonFallback,
       askAnythingElseAndListen,
       beginAutoListen,
+      clearListenDelayTimer,
       clearTelCheckTimer,
       markStarted,
+      scheduleListeningAfterSpeech,
       speakResponse,
       startPhoneConfirmationPrompt,
       updateActivePanel,
@@ -1367,6 +1497,7 @@ export default function App() {
       markStarted();
       flowSessionIdRef.current += 1;
       const sessionId = flowSessionIdRef.current;
+      clearListenDelayTimer();
       recognitionRef.current?.abort();
       clearTelCheckTimer();
       updateActivePanel('calling');
@@ -1397,14 +1528,21 @@ export default function App() {
         phraseKey: first && second ? undefined : PHRASE_KEYS.ASK_FIRST_OR_SECOND,
         sessionId,
         onSpeechFinished: () => {
-          beginAutoListen('choose_option', sessionId);
+          scheduleListeningAfterSpeech(
+            sessionId,
+            () => beginAutoListen('choose_option', sessionId),
+            () => activateBigButtonFallback(callStateRef.current, 'mic_blocked'),
+          );
         },
       });
     },
     [
+      activateBigButtonFallback,
       beginAutoListen,
+      clearListenDelayTimer,
       clearTelCheckTimer,
       markStarted,
+      scheduleListeningAfterSpeech,
       speakResponse,
       updateActivePanel,
       updateCallState,
@@ -1413,6 +1551,7 @@ export default function App() {
 
   const handleStopSpeaking = useCallback(() => {
     flowSessionIdRef.current += 1;
+    clearListenDelayTimer();
     recognitionRef.current?.abort();
     stopSpeaking();
     clearTelCheckTimer();
@@ -1421,7 +1560,7 @@ export default function App() {
     setListeningPurpose('command');
     updateMessagePrompt(EMPTY_MESSAGE_PROMPT);
     setFeedback(createAppFeedback('SPEAKING_STOPPED'));
-  }, [clearTelCheckTimer, updateMessagePrompt]);
+  }, [clearListenDelayTimer, clearTelCheckTimer, updateMessagePrompt]);
 
   const handleReplayResponse = useCallback(() => {
     markStarted();
@@ -1690,6 +1829,7 @@ export default function App() {
     const sessionId = flowSessionIdRef.current;
     followUpSilentRoundsRef.current = 0;
 
+    clearListenDelayTimer();
     recognitionRef.current?.abort();
     clearTelCheckTimer();
     setIsSpeaking(false);
@@ -1699,20 +1839,24 @@ export default function App() {
     updateMessagePrompt(EMPTY_MESSAGE_PROMPT);
 
     speakResponse(
-      'నమస్కారం, నేను బుజ్జిని. ఫోన్ చేయాలా, మెసేజ్ చదవాలా?',
-      'Hello, I am Bujji. Would you like to make a call or read messages?',
+      'నమస్కారం, నేను బుజ్జిని. ఫోన్ చేయాలా, మెసేజ్ చదవాలా? బీప్ వచ్చిన తర్వాత మాట్లాడండి.',
+      'Hello, I am Bujji. Would you like to make a call or read messages? Please speak after the beep.',
       {
         phraseKey: PHRASE_KEYS.WELCOME_PROMPT,
         sessionId,
         onSpeechFinished: () => {
-          beginFollowUpListen(sessionId, 0);
+          scheduleListeningAfterSpeech(sessionId, () => {
+            beginFollowUpListen(sessionId, 0);
+          });
         },
       },
     );
   }, [
     beginFollowUpListen,
+    clearListenDelayTimer,
     clearTelCheckTimer,
     markStarted,
+    scheduleListeningAfterSpeech,
     speakResponse,
     updateMessagePrompt,
   ]);
@@ -1744,6 +1888,8 @@ export default function App() {
     const sessionId = flowSessionIdRef.current;
     followUpSilentRoundsRef.current = 0;
 
+    const wasSpeakingBeforeTap = isCurrentlySpeaking();
+    clearListenDelayTimer();
     stopSpeaking();
     clearTelCheckTimer();
     setIsSpeaking(false);
@@ -1753,68 +1899,98 @@ export default function App() {
     updateMessagePrompt(EMPTY_MESSAGE_PROMPT);
 
     recognitionRef.current?.abort();
-    setListeningState('listening');
+    setListeningState('starting');
 
-    const session = startVoiceRecognition({
-      locale,
-      onStart: () => {
-        if (sessionId === flowSessionIdRef.current) {
-          setListeningState('listening');
-        }
-      },
-      onInterim: (interim) => {
-        if (sessionId === flowSessionIdRef.current) {
-          setTranscript(interim);
-        }
-      },
-      onFinal: (finalText, alternatives) => {
-        if (sessionId !== flowSessionIdRef.current) return;
-        setListeningState('idle');
-        processCommandAlternatives(alternatives.length > 0 ? alternatives : [finalText]);
-      },
-      onError: (errorCode, detail) => {
-        if (sessionId !== flowSessionIdRef.current) return;
-        setListeningState('idle');
-        const errFeedback = createAppFeedback(errorCode, detail);
-        setFeedback(errFeedback);
-        const canContinueFollowUp =
-          errorCode !== 'MIC_PERMISSION_DENIED' &&
-          errorCode !== 'SPEECH_RECOGNITION_UNAVAILABLE';
-        speakResponse(errFeedback.teluguMessage, errFeedback.englishMessage, {
-          phraseKey:
-            errorCode === 'EMPTY_TRANSCRIPT'
-              ? PHRASE_KEYS.EMPTY_TRANSCRIPT
-              : undefined,
-          sessionId,
-          onSpeechFinished: canContinueFollowUp
-            ? () => askAnythingElseAndListen(sessionId)
-            : undefined,
-        });
-      },
-      onEnd: () => {
-        if (sessionId === flowSessionIdRef.current) {
+    const startManualRecognition = () => {
+      if (sessionId !== flowSessionIdRef.current) return;
+      if (isCurrentlySpeaking()) {
+        scheduleListeningAfterSpeech(sessionId, startManualRecognition);
+        return;
+      }
+
+      const session = startVoiceRecognition({
+        locale,
+        onStart: () => {
+          if (sessionId === flowSessionIdRef.current) {
+            setListeningState('listening');
+          }
+        },
+        onInterim: (interim) => {
+          if (sessionId === flowSessionIdRef.current) {
+            setTranscript(interim);
+          }
+        },
+        onFinal: (finalText, alternatives) => {
+          if (sessionId !== flowSessionIdRef.current) return;
           setListeningState('idle');
-        }
-      },
-    });
+          processCommandAlternatives(alternatives.length > 0 ? alternatives : [finalText]);
+        },
+        onError: (errorCode, detail) => {
+          if (sessionId !== flowSessionIdRef.current) return;
+          setListeningState('idle');
+          const errFeedback = createAppFeedback(errorCode, detail);
+          setFeedback(errFeedback);
+          const canContinueFollowUp =
+            errorCode !== 'MIC_PERMISSION_DENIED' &&
+            errorCode !== 'SPEECH_RECOGNITION_UNAVAILABLE';
+          speakResponse(errFeedback.teluguMessage, errFeedback.englishMessage, {
+            phraseKey:
+              errorCode === 'EMPTY_TRANSCRIPT'
+                ? PHRASE_KEYS.EMPTY_TRANSCRIPT
+                : undefined,
+            sessionId,
+            onSpeechFinished: canContinueFollowUp
+              ? () => askAnythingElseAndListen(sessionId)
+              : undefined,
+          });
+        },
+        onEnd: () => {
+          if (sessionId === flowSessionIdRef.current) {
+            setListeningState('idle');
+          }
+        },
+      });
 
-    recognitionRef.current = session;
+      if (!session) {
+        setListeningState('idle');
+        return;
+      }
+
+      recognitionRef.current = session;
+    };
+
+    if (wasSpeakingBeforeTap) {
+      scheduleListeningAfterSpeech(sessionId, startManualRecognition);
+    } else {
+      void ensureMicPermissionOnce().then((permission) => {
+        if (sessionId !== flowSessionIdRef.current) return;
+        if (permission === 'denied') {
+          setListeningState('idle');
+          setFeedback(createAppFeedback('MIC_PERMISSION_DENIED'));
+          return;
+        }
+        startManualRecognition();
+      });
+    }
   }, [
     askAnythingElseAndListen,
+    clearListenDelayTimer,
     clearTelCheckTimer,
     locale,
     markStarted,
     processCommandAlternatives,
+    scheduleListeningAfterSpeech,
     speakResponse,
     updateMessagePrompt,
   ]);
 
   const handleStopListening = useCallback(() => {
     flowSessionIdRef.current += 1;
+    clearListenDelayTimer();
     recognitionRef.current?.stop();
     setListeningState('idle');
     setListeningPurpose('command');
-  }, []);
+  }, [clearListenDelayTimer]);
 
   const isListeningForCallAnswer =
     listeningState === 'listening' &&

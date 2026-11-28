@@ -207,7 +207,25 @@ let pendingSpeakTimer: number | null = null;
 let watchdogTimer: number | null = null;
 let activeSessionToken = 0;
 let activeUtterance: SpeechSynthesisUtterance | null = null;
+let phraseAudioActive = false;
 let synthesisUnlocked = false;
+
+export function isCurrentlySpeaking(): boolean {
+  if (phraseAudioActive || activeUtterance !== null || pendingSpeakTimer !== null) {
+    return true;
+  }
+  if (isSpeechSynthesisSupported()) {
+    try {
+      const synth = window.speechSynthesis;
+      if (synth.speaking || synth.pending) {
+        return true;
+      }
+    } catch {
+      // Ignore synthesis inspection errors
+    }
+  }
+  return false;
+}
 
 function clearTimers(): void {
   if (pendingSpeakTimer !== null) {
@@ -241,6 +259,7 @@ export function stopSpeaking(): void {
   activeSessionToken += 1;
   clearTimers();
   activeUtterance = null;
+  phraseAudioActive = false;
   stopPhraseAudio();
   if (isSpeechSynthesisSupported()) {
     try {
@@ -391,19 +410,23 @@ export function speakText(options: SpeakOptions): VoiceAvailability {
   const sessionToken = activeSessionToken;
 
   if (options.phraseKey) {
+    phraseAudioActive = true;
     playPhraseAudioIfAvailable(options.phraseKey, {
       onStart: () => {
         if (sessionToken === activeSessionToken) {
+          phraseAudioActive = true;
           options.onStart?.();
         }
       },
       onEnd: () => {
         if (sessionToken === activeSessionToken) {
+          phraseAudioActive = false;
           options.onEnd?.();
         }
       },
       onFallback: () => {
         if (sessionToken === activeSessionToken) {
+          phraseAudioActive = false;
           speakViaSynthesis(options, availability, sessionToken);
         }
       },

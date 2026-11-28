@@ -64,6 +64,8 @@ export function VoiceConsole({
   const [manualCommand, setManualCommand] = useState('');
 
   const isListening = listeningState === 'listening';
+  const isStarting = listeningState === 'starting';
+  const isMicActive = isListening || isStarting;
 
   const handleFormSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -77,7 +79,7 @@ export function VoiceConsole({
       onFirstTapStart();
       return;
     }
-    if (isListening) {
+    if (isMicActive) {
       onStopListening();
     } else {
       onStartListening();
@@ -107,13 +109,15 @@ export function VoiceConsole({
           <span className="text-base font-semibold text-slate-900">
             {isListening
               ? isFollowingUp
-                ? 'ఇంకేమైనా కావాలా? వింటున్నాను... (Listening...)'
-                : 'వింటున్నాను... మాట్లాడండి (Listening...)'
-              : isSpeaking
-                ? 'మాట్లాడుతున్నాను... (Speaking...)'
-                : !hasStarted
-                  ? 'ప్రారంభించడానికి నొక్కండి (Tap anywhere to start)'
-                  : 'సిద్ధంగా ఉన్నాను (Ready to help)'}
+                ? 'ఇంకేమైనా కావాలా? మాట్లాడండి... (Listening...)'
+                : 'మాట్లాడండి... వింటున్నాను (Listening...)'
+              : isStarting
+                ? 'మైక్ సిద్ధమవుతోంది... (Starting mic...)'
+                : isSpeaking
+                  ? 'బుజ్జి చెప్తోంది... (Speaking...)'
+                  : !hasStarted
+                    ? 'ప్రారంభించడానికి నొక్కండి (Tap anywhere to start)'
+                    : 'సిద్ధంగా ఉన్నాను (Ready to help)'}
           </span>
         </div>
 
@@ -126,7 +130,7 @@ export function VoiceConsole({
           <button
             type="button"
             onClick={() => onLocaleChange('te-IN')}
-            disabled={isListening}
+            disabled={isMicActive}
             aria-pressed={locale === 'te-IN'}
             aria-label="తెలుగు వాయిస్ గుర్తింపు ఎంచుకోండి (Select Telugu voice recognition)"
             className={`min-h-[44px] px-3 py-1.5 rounded-lg text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
@@ -140,7 +144,7 @@ export function VoiceConsole({
           <button
             type="button"
             onClick={() => onLocaleChange('en-IN')}
-            disabled={isListening}
+            disabled={isMicActive}
             aria-pressed={locale === 'en-IN'}
             aria-label="Select English voice recognition"
             className={`min-h-[44px] px-3 py-1.5 rounded-lg text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
@@ -160,7 +164,7 @@ export function VoiceConsole({
           <button
             type="button"
             onClick={onFirstTapStart}
-            aria-label="ప్రారంభించడానికి నొక్కండి. నమస్కారం, నేను బుజ్జిని. ఫోన్ చేయాలా, మెసేజ్ చదవాలా?"
+            aria-label="ప్రారంభించడానికి నొక్కండి. నమస్కారం, నేను బుజ్జిని. ఫోన్ చేయాలా, మెసేజ్ చదవాలా? బీప్ వచ్చిన తర్వాత మాట్లాడండి."
             className="w-full rounded-2xl border-2 border-blue-600 bg-blue-50 px-5 py-4 text-center hover:bg-blue-100 cursor-pointer transition-colors"
           >
             <p className="text-lg sm:text-xl font-bold text-blue-950">
@@ -180,15 +184,19 @@ export function VoiceConsole({
               aria-pressed={isListening}
               aria-label={
                 !hasStarted
-                  ? 'బుజ్జిని ప్రారంభించి మాట్లాడటానికి నొక్కండి (Tap to start Bujji and speak)'
+                  ? 'బుజ్జిని ప్రారంభించడానికి నొక్కండి (Tap to start Bujji)'
                   : isListening
-                    ? 'వినడం ఆపడానికి నొక్కండి (Stop listening)'
-                    : 'మాట్లాడటానికి మైక్ నొక్కండి (Tap microphone to speak)'
+                    ? 'మాట్లాడండి, వినడం ఆపడానికి మళ్ళీ నొక్కండి (Speak now — tap to stop listening)'
+                    : isStarting
+                      ? 'మైక్ సిద్ధమవుతోంది, ఆపడానికి నొక్కండి (Preparing microphone — tap to cancel)'
+                      : 'మైక్ నొక్కండి (Tap microphone to start listening)'
               }
               className={`w-44 h-44 sm:w-52 sm:h-52 rounded-full flex flex-col items-center justify-center gap-2.5 border-8 transition-transform active:scale-95 cursor-pointer shadow-lg ${
                 isListening
                   ? 'bg-red-700 border-red-200 text-white hover:bg-red-800'
-                  : 'bg-blue-700 border-blue-200 text-white hover:bg-blue-800'
+                  : isStarting
+                    ? 'bg-amber-600 border-amber-200 text-white hover:bg-amber-700'
+                    : 'bg-blue-700 border-blue-200 text-white hover:bg-blue-800'
               }`}
             >
               {isListening ? (
@@ -197,26 +205,34 @@ export function VoiceConsole({
                 <Mic className="w-16 h-16 sm:w-20 sm:h-20" aria-hidden="true" />
               )}
               <span className="text-xl sm:text-2xl font-bold tracking-tight">
-                {isListening ? 'ఆపండి' : 'మాట్లాడండి'}
+                {isListening
+                  ? 'మాట్లాడండి'
+                  : isStarting
+                    ? 'సిద్ధమవుతోంది...'
+                    : 'మైక్ నొక్కండి'}
               </span>
             </button>
 
-            <div className="space-y-1 max-w-md">
+            <div className="space-y-1 max-w-md" aria-live="polite">
               <p className="text-xl sm:text-2xl font-bold text-slate-950">
                 {!hasStarted
-                  ? 'నొక్కగానే బుజ్జి మాట్లాడి వింటుంది'
+                  ? 'నొక్కగానే బుజ్జి పలకరించి వింటుంది'
                   : isListening
                     ? isFollowingUp
-                      ? 'ఇంకేమైనా కావాలా? చెప్పండి...'
-                      : 'వినడం ఆపడానికి మళ్ళీ నొక్కండి'
-                    : 'మైక్ నొక్కి మీ మాట చెప్పండి'}
+                      ? 'మాట్లాడండి — ఇంకేమైనా కావాలా?'
+                      : 'మాట్లాడండి — వినడం ఆపడానికి మళ్ళీ నొక్కండి'
+                    : isStarting
+                      ? 'మైక్ సిద్ధమవుతోంది, ఒక్క క్షణం ఆగండి...'
+                      : 'మైక్ నొక్కి మీ మాట చెప్పండి'}
               </p>
               <p className="text-sm sm:text-base text-slate-600">
                 {!hasStarted
                   ? 'Tap anywhere — Bujji will greet you and start listening automatically'
                   : isListening
-                    ? 'Listening now — speak naturally, or tap to stop'
-                    : 'No menu needed — just say "అమ్మకి ఫోన్ చేయి" or "మెసేజ్ చదువు"'}
+                    ? 'Speak now — tap the red button to stop'
+                    : isStarting
+                      ? 'Preparing microphone — wait for the beep before speaking'
+                      : 'No menu needed — just say "అమ్మకి ఫోన్ చేయి" or "మెసేజ్ చదువు"'}
               </p>
             </div>
           </>

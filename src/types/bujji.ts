@@ -114,7 +114,7 @@ export interface SpeechCapabilities {
   selectedVoiceName: string | null;
 }
 
-export type ListeningState = 'idle' | 'listening' | 'processing';
+export type ListeningState = 'idle' | 'starting' | 'listening' | 'processing';
 
 export type ListeningPurpose =
   | 'command'
