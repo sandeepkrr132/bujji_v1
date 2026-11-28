@@ -7,6 +7,7 @@ import {
   PhoneOff,
   Search,
   UserCheck,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -23,6 +24,7 @@ interface CallingPanelProps {
   onConfirmCall: () => void;
   onCancelCall: () => void;
   onResetCallFlow: () => void;
+  onOpenContactEditor: () => void;
 }
 
 export function CallingPanel({
@@ -34,6 +36,7 @@ export function CallingPanel({
   onConfirmCall,
   onCancelCall,
   onResetCallFlow,
+  onOpenContactEditor,
 }: CallingPanelProps) {
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -47,13 +50,26 @@ export function CallingPanel({
       aria-label="Calling Contacts"
       className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-7 flex flex-col gap-5"
     >
-      <div className="border-b border-slate-100 pb-4">
-        <h2 className="text-xl sm:text-2xl font-bold text-slate-950">
-          ఫోన్ చేయండి · Call a Contact
-        </h2>
-        <p className="text-sm text-slate-600 mt-1">
-          నమూనా &amp; స్థానిక కాంటాక్టులు · Demo &amp; locally saved contacts (no automatic phonebook access)
-        </p>
+      <div className="border-b border-slate-100 pb-4 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-xl sm:text-2xl font-bold text-slate-950">
+            ఫోన్ చేయండి · Call a Contact
+          </h2>
+          <p className="text-sm text-slate-600 mt-1">
+            నమూనా &amp; స్థానిక కాంటాక్టులు · Demo &amp; locally saved contacts
+          </p>
+        </div>
+
+        <button
+          type="button"
+          data-skip-first-tap="true"
+          onClick={onOpenContactEditor}
+          aria-label="కొత్త కాంటాక్ట్ జతచేయండి లేదా మార్చండి (Add or edit contacts)"
+          className="min-h-[44px] px-3.5 py-2 rounded-xl border border-blue-300 bg-blue-50 text-blue-900 text-sm font-bold inline-flex items-center gap-1.5 hover:bg-blue-100 cursor-pointer whitespace-nowrap shrink-0"
+        >
+          <UserPlus className="w-4 h-4" aria-hidden="true" />
+          <span>జతచేయి / మార్చు · Add / Edit</span>
+        </button>
       </div>
 
       {/* Listening for Contact Name */}

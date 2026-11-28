@@ -2187,7 +2187,10 @@ export default function App() {
       onClick={handleRootClick}
       className="min-h-screen bg-slate-50 text-slate-900 flex flex-col"
     >
-      <HeaderGreeting />
+      <HeaderGreeting
+        onOpenContactEditor={handleOpenContactEditor}
+        isContactEditorOpen={isContactEditorOpen}
+      />
 
       <main className="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-6">
         {isContactEditorOpen ? (
@@ -2265,6 +2268,7 @@ export default function App() {
                   updateCallState({ status: 'idle' });
                   setFeedback(null);
                 }}
+                onOpenContactEditor={handleOpenContactEditor}
               />
             )}
 
