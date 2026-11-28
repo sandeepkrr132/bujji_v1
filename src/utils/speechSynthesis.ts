@@ -149,7 +149,39 @@ function scoreFallbackVoice(voice: SpeechSynthesisVoice): number {
   return -1;
 }
 
-export function resolveVoiceAvailability(): VoiceAvailability {
+function scoreEnglishVoice(voice: SpeechSynthesisVoice): number {
+  const lang = voice.lang.toLowerCase();
+  const name = voice.name.toLowerCase();
+
+  if (lang === 'en-in') {
+    let score = 150;
+    if (name.includes('google') || name.includes('natural') || name.includes('online')) {
+      score += 30;
+    }
+    score += getGenderScoreAdjustment(name);
+    if (name.includes('espeak')) score -= 60;
+    return score;
+  }
+
+  if (lang.startsWith('en-')) {
+    let score = lang === 'en-gb' ? 110 : lang === 'en-us' ? 100 : 90;
+    if (name.includes('google') || name.includes('natural') || name.includes('online')) {
+      score += 20;
+    }
+    score += getGenderScoreAdjustment(name);
+    if (name.includes('espeak')) score -= 50;
+    return score;
+  }
+
+  if (voice.default && lang.startsWith('en')) {
+    return 80 + getGenderScoreAdjustment(name);
+  }
+  return -1;
+}
+
+export function resolveVoiceAvailability(
+  preferredLanguage: 'te' | 'en' = 'te',
+): VoiceAvailability {
   if (!isSpeechSynthesisSupported()) {
     return {
       synthesisSupported: false,
@@ -164,6 +196,25 @@ export function resolveVoiceAvailability(): VoiceAvailability {
     .map((v) => ({ voice: v, score: scoreTeluguVoice(v) }))
     .filter((entry) => entry.score >= 0)
     .sort((a, b) => b.score - a.score);
+
+  if (preferredLanguage === 'en') {
+    const englishCandidates = voices
+      .map((v) => ({ voice: v, score: scoreEnglishVoice(v) }))
+      .filter((entry) => entry.score >= 0)
+      .sort((a, b) => b.score - a.score);
+
+    const englishVoice =
+      englishCandidates[0]?.voice ??
+      voices.find((v) => v.default) ??
+      null;
+
+    return {
+      synthesisSupported: true,
+      teluguVoiceAvailable: teluguCandidates.length > 0,
+      selectedVoice: englishVoice,
+      selectedVoiceName: englishVoice ? englishVoice.name : null,
+    };
+  }
 
   if (teluguCandidates.length > 0) {
     const bestTelugu = teluguCandidates[0].voice;
@@ -197,6 +248,7 @@ export interface SpeakOptions {
   text: string;
   phraseKey?: string;
   fallbackText?: string;
+  preferredLanguage?: 'te' | 'en';
   onStart?: () => void;
   onEnd?: () => void;
   onError?: () => void;
@@ -307,9 +359,10 @@ function speakViaSynthesis(
   };
 
   let spokenPayload = trimmed;
+  const preferredLang = options.preferredLanguage ?? 'te';
   const selectedLang = (availability.selectedVoice?.lang ?? '').toLowerCase();
 
-  if (!availability.teluguVoiceAvailable && voicesLoaded) {
+  if (preferredLang === 'te' && !availability.teluguVoiceAvailable && voicesLoaded) {
     if (selectedLang.startsWith('hi') && containsTeluguScript(trimmed)) {
       // Indian hi-IN voice reads 1-to-1 Devanagari mapping with authentic Indian/Telugu phonology
       spokenPayload = transliterateTeluguToDevanagari(trimmed);
@@ -335,13 +388,13 @@ function speakViaSynthesis(
         utterance.voice = availability.selectedVoice;
         utterance.lang = availability.selectedVoice.lang;
       } else {
-        // When voices list hasn't loaded yet (e.g. Android WebView), request te-IN directly
-        utterance.lang = 'te-IN';
+        // When voices list hasn't loaded yet (e.g. Android WebView), request preferred language directly
+        utterance.lang = preferredLang === 'en' ? 'en-IN' : 'te-IN';
       }
 
       const selectedNameLower = (availability.selectedVoice?.name ?? '').toLowerCase();
       utterance.volume = 1;
-      utterance.rate = options.rate ?? 0.8;
+      utterance.rate = options.rate ?? (preferredLang === 'en' ? 0.92 : 0.8);
       utterance.pitch = isLikelyFemaleVoice(selectedNameLower) ? 1.02 : 1.06;
 
       let started = false;
@@ -398,7 +451,8 @@ function speakViaSynthesis(
 }
 
 export function speakText(options: SpeakOptions): VoiceAvailability {
-  const availability = resolveVoiceAvailability();
+  const preferredLang = options.preferredLanguage ?? 'te';
+  const availability = resolveVoiceAvailability(preferredLang);
   const trimmed = options.text.trim();
 
   if (!trimmed) {
@@ -409,7 +463,7 @@ export function speakText(options: SpeakOptions): VoiceAvailability {
   stopSpeaking();
   const sessionToken = activeSessionToken;
 
-  if (options.phraseKey) {
+  if (preferredLang === 'te' && options.phraseKey) {
     phraseAudioActive = true;
     playPhraseAudioIfAvailable(options.phraseKey, {
       onStart: () => {

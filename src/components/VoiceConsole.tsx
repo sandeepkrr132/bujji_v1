@@ -34,11 +34,18 @@ interface VoiceConsoleProps {
   onSubmitTextCommand: (command: string) => void;
 }
 
-const EXAMPLE_COMMANDS = [
+const EXAMPLE_COMMANDS_TE = [
   { label: 'అమ్మకి ఫోన్ చేయి', value: 'బుజ్జి, అమ్మకి ఫోన్ చేయి' },
   { label: 'మెసేజ్ ఉందా', value: 'మెసేజ్ ఉందా' },
   { label: 'మెసేజ్ చదువు', value: 'బుజ్జి, మెసేజ్ చదువు' },
   { label: 'అమ్మ మెసేజ్ చదువు', value: 'అమ్మ మెసేజ్ చదువు' },
+];
+
+const EXAMPLE_COMMANDS_EN = [
+  { label: 'Call Amma', value: 'Call Amma' },
+  { label: 'Any messages?', value: 'Any messages' },
+  { label: 'Read my latest message', value: 'Read my latest message' },
+  { label: 'Read Amma message', value: 'Read Amma message' },
 ];
 
 export function VoiceConsole({
@@ -66,6 +73,8 @@ export function VoiceConsole({
   const isListening = listeningState === 'listening';
   const isStarting = listeningState === 'starting';
   const isMicActive = isListening || isStarting;
+  const isEnglish = locale === 'en-IN';
+  const exampleCommands = isEnglish ? EXAMPLE_COMMANDS_EN : EXAMPLE_COMMANDS_TE;
 
   const handleFormSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -108,16 +117,28 @@ export function VoiceConsole({
           )}
           <span className="text-base font-semibold text-slate-900">
             {isListening
-              ? isFollowingUp
-                ? 'ఇంకేమైనా కావాలా? మాట్లాడండి... (Listening...)'
-                : 'మాట్లాడండి... వింటున్నాను (Listening...)'
+              ? isEnglish
+                ? isFollowingUp
+                  ? 'Anything else? Speak now...'
+                  : 'Speak now... Listening'
+                : isFollowingUp
+                  ? 'ఇంకేమైనా కావాలా? మాట్లాడండి... (Listening...)'
+                  : 'మాట్లాడండి... వింటున్నాను (Listening...)'
               : isStarting
-                ? 'మైక్ సిద్ధమవుతోంది... (Starting mic...)'
+                ? isEnglish
+                  ? 'Starting mic...'
+                  : 'మైక్ సిద్ధమవుతోంది... (Starting mic...)'
                 : isSpeaking
-                  ? 'బుజ్జి చెప్తోంది... (Speaking...)'
+                  ? isEnglish
+                    ? 'Bujji is speaking...'
+                    : 'బుజ్జి చెప్తోంది... (Speaking...)'
                   : !hasStarted
-                    ? 'ప్రారంభించడానికి నొక్కండి (Tap anywhere to start)'
-                    : 'సిద్ధంగా ఉన్నాను (Ready to help)'}
+                    ? isEnglish
+                      ? 'Tap anywhere to start'
+                      : 'ప్రారంభించడానికి నొక్కండి (Tap anywhere to start)'
+                    : isEnglish
+                      ? 'Ready to help (English)'
+                      : 'సిద్ధంగా ఉన్నాను (తెలుగు)'}
           </span>
         </div>
 
@@ -125,18 +146,17 @@ export function VoiceConsole({
           data-skip-first-tap="true"
           className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl"
           role="group"
-          aria-label="వాయిస్ భాష (Voice recognition language)"
+          aria-label="వాయిస్ భాష (Voice and speech language)"
         >
           <button
             type="button"
             onClick={() => onLocaleChange('te-IN')}
-            disabled={isMicActive}
             aria-pressed={locale === 'te-IN'}
-            aria-label="తెలుగు వాయిస్ గుర్తింపు ఎంచుకోండి (Select Telugu voice recognition)"
-            className={`min-h-[44px] px-3 py-1.5 rounded-lg text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            aria-label="తెలుగు వాయిస్ మరియు మాట్లాడే భాష ఎంచుకోండి (Switch to Telugu voice)"
+            className={`min-h-[44px] px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               locale === 'te-IN'
-                ? 'bg-white text-slate-950 shadow-sm'
-                : 'text-slate-700 hover:text-slate-950'
+                ? 'bg-blue-700 text-white shadow-sm'
+                : 'text-slate-700 hover:text-slate-950 hover:bg-white/60'
             }`}
           >
             తెలుగు
@@ -144,13 +164,12 @@ export function VoiceConsole({
           <button
             type="button"
             onClick={() => onLocaleChange('en-IN')}
-            disabled={isMicActive}
             aria-pressed={locale === 'en-IN'}
-            aria-label="Select English voice recognition"
-            className={`min-h-[44px] px-3 py-1.5 rounded-lg text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            aria-label="Switch to English voice and speech"
+            className={`min-h-[44px] px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               locale === 'en-IN'
-                ? 'bg-white text-slate-950 shadow-sm'
-                : 'text-slate-700 hover:text-slate-950'
+                ? 'bg-blue-700 text-white shadow-sm'
+                : 'text-slate-700 hover:text-slate-950 hover:bg-white/60'
             }`}
           >
             English
@@ -206,33 +225,53 @@ export function VoiceConsole({
               )}
               <span className="text-xl sm:text-2xl font-bold tracking-tight">
                 {isListening
-                  ? 'మాట్లాడండి'
+                  ? isEnglish
+                    ? 'Speak now'
+                    : 'మాట్లాడండి'
                   : isStarting
-                    ? 'సిద్ధమవుతోంది...'
-                    : 'మైక్ నొక్కండి'}
+                    ? isEnglish
+                      ? 'Starting...'
+                      : 'సిద్ధమవుతోంది...'
+                    : isEnglish
+                      ? 'Tap Mic'
+                      : 'మైక్ నొక్కండి'}
               </span>
             </button>
 
             <div className="space-y-1 max-w-md" aria-live="polite">
               <p className="text-xl sm:text-2xl font-bold text-slate-950">
                 {!hasStarted
-                  ? 'నొక్కగానే బుజ్జి పలకరించి వింటుంది'
+                  ? isEnglish
+                    ? 'Tap anywhere and Bujji will greet you and listen'
+                    : 'నొక్కగానే బుజ్జి పలకరించి వింటుంది'
                   : isListening
-                    ? isFollowingUp
-                      ? 'మాట్లాడండి — ఇంకేమైనా కావాలా?'
-                      : 'మాట్లాడండి — వినడం ఆపడానికి మళ్ళీ నొక్కండి'
+                    ? isEnglish
+                      ? isFollowingUp
+                        ? 'Speak now — Anything else?'
+                        : 'Speak now — tap again to stop listening'
+                      : isFollowingUp
+                        ? 'మాట్లాడండి — ఇంకేమైనా కావాలా?'
+                        : 'మాట్లాడండి — వినడం ఆపడానికి మళ్ళీ నొక్కండి'
                     : isStarting
-                      ? 'మైక్ సిద్ధమవుతోంది, ఒక్క క్షణం ఆగండి...'
-                      : 'మైక్ నొక్కి మీ మాట చెప్పండి'}
+                      ? isEnglish
+                        ? 'Preparing microphone — wait for the beep...'
+                        : 'మైక్ సిద్ధమవుతోంది, ఒక్క క్షణం ఆగండి...'
+                      : isEnglish
+                        ? 'Tap the mic and say your request'
+                        : 'మైక్ నొక్కి మీ మాట చెప్పండి'}
               </p>
               <p className="text-sm sm:text-base text-slate-600">
                 {!hasStarted
                   ? 'Tap anywhere — Bujji will greet you and start listening automatically'
                   : isListening
-                    ? 'Speak now — tap the red button to stop'
+                    ? isEnglish
+                      ? 'Speak clearly — tap the red button to stop'
+                      : 'Speak now — tap the red button to stop'
                     : isStarting
                       ? 'Preparing microphone — wait for the beep before speaking'
-                      : 'No menu needed — just say "అమ్మకి ఫోన్ చేయి" or "మెసేజ్ చదువు"'}
+                      : isEnglish
+                        ? 'Say "Call Amma", "Any messages", or "Read my latest message"'
+                        : 'No menu needed — just say "అమ్మకి ఫోన్ చేయి" or "మెసేజ్ చదువు"'}
               </p>
             </div>
           </>
@@ -305,10 +344,10 @@ export function VoiceConsole({
 
         <div role="status" aria-live="polite" aria-atomic="true" className="space-y-1.5">
           <p className="text-xl sm:text-2xl font-bold text-slate-950 leading-snug">
-            {responseTe}
+            {isEnglish ? responseEn : responseTe}
           </p>
           <p className="text-sm sm:text-base text-slate-700 leading-snug">
-            {responseEn}
+            {isEnglish ? responseTe : responseEn}
           </p>
         </div>
 
@@ -317,12 +356,18 @@ export function VoiceConsole({
             గమనిక: ఈ బ్రౌజర్‌లో వాయిస్ ప్లేబ్యాక్ అందుబాటులో లేదు · Speech playback unavailable in this browser.
           </p>
         )}
-        {capabilities.synthesisSupported && !capabilities.teluguVoiceAvailable && (
+        {capabilities.synthesisSupported && isEnglish && (
+          <p className="text-xs font-medium text-slate-600 pt-1">
+            Voice mode: English (en-IN){capabilities.selectedVoiceName ? ` · ${capabilities.selectedVoiceName}` : ''}
+          </p>
+        )}
+        {capabilities.synthesisSupported && !isEnglish && !capabilities.teluguVoiceAvailable && (
           <p className="text-xs font-medium text-slate-600 pt-1">
             గమనిక: ఈ బ్రౌజర్‌లో తెలుగు (te-IN) వాయిస్ లేదు ({capabilities.selectedVoiceName ?? 'Default'} వాడుతున్నాము).
           </p>
         )}
         {capabilities.synthesisSupported &&
+          !isEnglish &&
           capabilities.teluguVoiceAvailable &&
           capabilities.selectedVoiceName && (
             <p className="text-xs font-medium text-slate-600 pt-1">
@@ -334,7 +379,9 @@ export function VoiceConsole({
       {/* Accessible Text Command Fallback */}
       <div data-skip-first-tap="true" className="border-t border-slate-100 pt-4 space-y-3">
         <p className="text-sm font-semibold text-slate-700">
-          మాట్లాడలేకపోతే ఇక్కడ టైప్ చేయండి · Or type a command
+          {isEnglish
+            ? 'Or type a command · మాట్లాడలేకపోతే ఇక్కడ టైప్ చేయండి'
+            : 'మాట్లాడలేకపోతే ఇక్కడ టైప్ చేయండి · Or type a command'}
         </p>
 
         <form onSubmit={handleFormSubmit} className="flex gap-2">
@@ -342,7 +389,11 @@ export function VoiceConsole({
             type="text"
             value={manualCommand}
             onChange={(e) => setManualCommand(e.target.value)}
-            placeholder="ఉదా: అమ్మకి ఫోన్ చేయి లేదా మెసేజ్ చదువు"
+            placeholder={
+              isEnglish
+                ? 'e.g. Call Amma or Read my latest message'
+                : 'ఉదా: అమ్మకి ఫోన్ చేయి లేదా మెసేజ్ చదువు'
+            }
             aria-label="కమాండ్ టైప్ చేయండి (Type a voice command)"
             className="flex-1 min-w-0 min-h-[48px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-base text-slate-950 placeholder:text-slate-400"
           />
@@ -352,12 +403,12 @@ export function VoiceConsole({
             className="min-h-[48px] px-4 py-2 rounded-xl bg-slate-900 text-white text-base font-semibold inline-flex items-center gap-2 hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0"
           >
             <Send className="w-4 h-4" aria-hidden="true" />
-            <span>పంపండి</span>
+            <span>{isEnglish ? 'Send' : 'పంపండి'}</span>
           </button>
         </form>
 
         <div className="flex flex-wrap gap-2">
-          {EXAMPLE_COMMANDS.map((cmd) => (
+          {exampleCommands.map((cmd) => (
             <button
               key={cmd.value}
               type="button"

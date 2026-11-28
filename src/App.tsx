@@ -94,8 +94,16 @@ export default function App() {
 
   const recognitionRef = useRef<VoiceRecognitionSession | null>(null);
   const dialerAnchorRef = useRef<HTMLAnchorElement | null>(null);
-  const lastSpokenTextRef = useRef<string>(INITIAL_RESPONSE_TE);
-  const lastSpokenPhraseKeyRef = useRef<string | undefined>(PHRASE_KEYS.WELCOME_PROMPT);
+  const localeRef = useRef<RecognitionLocale>('te-IN');
+  const lastSpokenTextRef = useRef<{
+    te: string;
+    en: string;
+    phraseKey?: string;
+  }>({
+    te: INITIAL_RESPONSE_TE,
+    en: INITIAL_RESPONSE_EN,
+    phraseKey: PHRASE_KEYS.WELCOME_PROMPT,
+  });
   const hasStartedRef = useRef<boolean>(false);
   const followUpSilentRoundsRef = useRef<number>(0);
   const callStateRef = useRef<CallFlowState>({ status: 'idle' });
@@ -161,7 +169,9 @@ export default function App() {
 
   useEffect(() => {
     const updateVoices = () => {
-      const avail = resolveVoiceAvailability();
+      const avail = resolveVoiceAvailability(
+        localeRef.current === 'en-IN' ? 'en' : 'te',
+      );
       setCapabilities((prev) => ({
         ...prev,
         synthesisSupported: avail.synthesisSupported,
@@ -225,9 +235,14 @@ export default function App() {
     ) => {
       setResponseTe(teText);
       setResponseEn(enText);
-      const speechPayload = options?.ttsText ?? teText;
-      lastSpokenTextRef.current = speechPayload;
-      lastSpokenPhraseKeyRef.current = options?.phraseKey;
+      const preferredLang = localeRef.current === 'en-IN' ? 'en' : 'te';
+      const teSpeechPayload = options?.ttsText ?? teText;
+      const speechPayload = preferredLang === 'en' ? enText : teSpeechPayload;
+      lastSpokenTextRef.current = {
+        te: teSpeechPayload,
+        en: enText,
+        phraseKey: options?.phraseKey,
+      };
 
       const targetSession = options?.sessionId ?? flowSessionIdRef.current;
 
@@ -240,7 +255,8 @@ export default function App() {
 
       const availability = speakText({
         text: speechPayload,
-        phraseKey: options?.phraseKey,
+        phraseKey: preferredLang === 'te' ? options?.phraseKey : undefined,
+        preferredLanguage: preferredLang,
         onStart: () => {
           if (targetSession === flowSessionIdRef.current) {
             setIsSpeaking(true);
@@ -344,7 +360,7 @@ export default function App() {
       setListeningState('starting');
 
       const session = startVoiceRecognition({
-        locale,
+        locale: localeRef.current,
         onStart: () => {
           if (expectedSessionId === flowSessionIdRef.current) {
             setListeningState('listening');
@@ -766,7 +782,7 @@ export default function App() {
       };
 
       const session = startVoiceRecognition({
-        locale,
+        locale: localeRef.current,
         onStart: () => {
           if (expectedSessionId === flowSessionIdRef.current) {
             setListeningState('listening');
@@ -1564,13 +1580,16 @@ export default function App() {
 
   const handleReplayResponse = useCallback(() => {
     markStarted();
-    if (!isSpeechSynthesisSupported() && !lastSpokenPhraseKeyRef.current) {
+    const preferredLang = localeRef.current === 'en-IN' ? 'en' : 'te';
+    const last = lastSpokenTextRef.current;
+    if (!isSpeechSynthesisSupported() && !(preferredLang === 'te' && last.phraseKey)) {
       setFeedback(createAppFeedback('SYNTHESIS_UNAVAILABLE'));
       return;
     }
     speakText({
-      text: lastSpokenTextRef.current,
-      phraseKey: lastSpokenPhraseKeyRef.current,
+      text: preferredLang === 'en' ? last.en : last.te,
+      phraseKey: preferredLang === 'te' ? last.phraseKey : undefined,
+      preferredLanguage: preferredLang,
       onStart: () => setIsSpeaking(true),
       onEnd: () => setIsSpeaking(false),
       onError: () => {
@@ -1909,7 +1928,7 @@ export default function App() {
       }
 
       const session = startVoiceRecognition({
-        locale,
+        locale: localeRef.current,
         onStart: () => {
           if (sessionId === flowSessionIdRef.current) {
             setListeningState('listening');
@@ -1992,6 +2011,70 @@ export default function App() {
     setListeningPurpose('command');
   }, [clearListenDelayTimer]);
 
+  const handleLocaleChange = useCallback(
+    (nextLocale: RecognitionLocale) => {
+      const wasStarted = hasStartedRef.current;
+      const changed = localeRef.current !== nextLocale;
+      localeRef.current = nextLocale;
+      setLocale(nextLocale);
+      markStarted();
+
+      const preferredLang = nextLocale === 'en-IN' ? 'en' : 'te';
+      const avail = resolveVoiceAvailability(preferredLang);
+      setCapabilities((prev) => ({
+        ...prev,
+        synthesisSupported: avail.synthesisSupported,
+        teluguVoiceAvailable: avail.teluguVoiceAvailable,
+        selectedVoiceName: avail.selectedVoiceName,
+      }));
+
+      if (wasStarted && !changed) {
+        return;
+      }
+
+      flowSessionIdRef.current += 1;
+      const sessionId = flowSessionIdRef.current;
+      followUpSilentRoundsRef.current = 0;
+
+      clearListenDelayTimer();
+      recognitionRef.current?.abort();
+      clearTelCheckTimer();
+      stopSpeaking();
+      setIsSpeaking(false);
+      setListeningState('idle');
+      setListeningPurpose('command');
+      setFeedback(null);
+      updateMessagePrompt(EMPTY_MESSAGE_PROMPT);
+
+      const teMsg =
+        nextLocale === 'en-IN'
+          ? 'ఇంగ్లీష్ భాషలోకి మార్చాను. "Call Amma" లేదా "Read my latest message" అని చెప్పండి.'
+          : 'తెలుగు భాషలోకి మార్చాను. "అమ్మకి ఫోన్ చేయి" లేదా "మెసేజ్ చదువు" అని చెప్పండి.';
+      const enMsg =
+        nextLocale === 'en-IN'
+          ? 'Switched to English. Say Call Amma or Read my latest message after the beep.'
+          : 'Switched to Telugu. Say Amma ki phone cheyi or Message chaduvu after the beep.';
+
+      speakResponse(teMsg, enMsg, {
+        sessionId,
+        onSpeechFinished: () => {
+          scheduleListeningAfterSpeech(sessionId, () => {
+            beginFollowUpListen(sessionId, 0);
+          });
+        },
+      });
+    },
+    [
+      beginFollowUpListen,
+      clearListenDelayTimer,
+      clearTelCheckTimer,
+      markStarted,
+      scheduleListeningAfterSpeech,
+      speakResponse,
+      updateMessagePrompt,
+    ],
+  );
+
   const isListeningForCallAnswer =
     listeningState === 'listening' &&
     (listeningPurpose === 'confirm_yes_no' ||
@@ -2035,10 +2118,7 @@ export default function App() {
           activePanel={activePanel}
           locale={locale}
           capabilities={capabilities}
-          onLocaleChange={(nextLocale) => {
-            markStarted();
-            setLocale(nextLocale);
-          }}
+          onLocaleChange={handleLocaleChange}
           onFirstTapStart={handleFirstTapStart}
           onStartListening={handleStartListening}
           onStopListening={handleStopListening}
