@@ -252,18 +252,49 @@ export interface SpeakOptions {
   onStart?: () => void;
   onEnd?: () => void;
   onError?: () => void;
+  onVoiceResolved?: (availability: VoiceAvailability) => void;
   rate?: number;
 }
 
+const PRE_SPEAK_CANCEL_DELAY_MS = 100;
+const START_TIMEOUT_MS = 1500;
+const VOICES_CHANGED_WAIT_MS = 600;
+
 let pendingSpeakTimer: number | null = null;
+let startTimeoutTimer: number | null = null;
 let watchdogTimer: number | null = null;
+let voicesWaitCleanup: (() => void) | null = null;
 let activeSessionToken = 0;
-let activeUtterance: SpeechSynthesisUtterance | null = null;
+// Module-level reference prevents Chrome from garbage-collecting active utterances before onend fires.
+let currentUtterance: SpeechSynthesisUtterance | null = null;
+let isSpeakingFlag = false;
 let phraseAudioActive = false;
 let synthesisUnlocked = false;
 
+type RetryStage = 'primary' | 'primary_retry' | 'default_te_in' | 'default_voice';
+
+function logSpeechEvent(
+  event: 'start' | 'end' | 'error' | 'cancel' | 'retry' | 'voiceschanged',
+  details?: Record<string, unknown>,
+): void {
+  const timestamp = new Date().toISOString();
+  const message = `[Bujji TTS][${timestamp}] ${event}`;
+  if (event === 'error') {
+    console.warn(message, details ?? '');
+  } else if (details) {
+    console.info(message, details);
+  } else {
+    console.info(message);
+  }
+}
+
 export function isCurrentlySpeaking(): boolean {
-  if (phraseAudioActive || activeUtterance !== null || pendingSpeakTimer !== null) {
+  if (
+    isSpeakingFlag ||
+    phraseAudioActive ||
+    currentUtterance !== null ||
+    pendingSpeakTimer !== null
+  ) {
     return true;
   }
   if (isSpeechSynthesisSupported()) {
@@ -284,9 +315,34 @@ function clearTimers(): void {
     window.clearTimeout(pendingSpeakTimer);
     pendingSpeakTimer = null;
   }
+  if (startTimeoutTimer !== null) {
+    window.clearTimeout(startTimeoutTimer);
+    startTimeoutTimer = null;
+  }
   if (watchdogTimer !== null) {
     window.clearTimeout(watchdogTimer);
     watchdogTimer = null;
+  }
+  if (voicesWaitCleanup) {
+    voicesWaitCleanup();
+    voicesWaitCleanup = null;
+  }
+}
+
+function resetSpeakingState(): void {
+  isSpeakingFlag = false;
+  phraseAudioActive = false;
+  currentUtterance = null;
+}
+
+function cancelSynthesisEngine(reason: string): void {
+  resetSpeakingState();
+  if (!isSpeechSynthesisSupported()) return;
+  logSpeechEvent('cancel', { reason });
+  try {
+    window.speechSynthesis.cancel();
+  } catch {
+    // Ignore browser cancel exceptions
   }
 }
 
@@ -294,9 +350,7 @@ export function unlockSpeechSynthesis(): void {
   if (synthesisUnlocked || !isSpeechSynthesisSupported()) return;
   try {
     const synth = window.speechSynthesis;
-    if (synth.paused) {
-      synth.resume();
-    }
+    synth.resume();
     const silentWarmup = new SpeechSynthesisUtterance(' ');
     silentWarmup.volume = 0;
     silentWarmup.rate = 10;
@@ -310,184 +364,416 @@ export function unlockSpeechSynthesis(): void {
 export function stopSpeaking(): void {
   activeSessionToken += 1;
   clearTimers();
-  activeUtterance = null;
-  phraseAudioActive = false;
   stopPhraseAudio();
-  if (isSpeechSynthesisSupported()) {
-    try {
-      const synth = window.speechSynthesis;
-      if (synth.speaking || synth.pending) {
-        synth.cancel();
-      }
-    } catch {
-      // Ignore browser cancel exceptions
+  cancelSynthesisEngine('stopSpeaking');
+}
+
+function waitForVoicesThenRun(
+  sessionToken: number,
+  callback: () => void,
+): void {
+  if (!isSpeechSynthesisSupported()) {
+    callback();
+    return;
+  }
+
+  const synth = window.speechSynthesis;
+  if (synth.getVoices().length > 0) {
+    callback();
+    return;
+  }
+
+  let finished = false;
+  let waitTimer: number | null = null;
+
+  const cleanup = () => {
+    if ('removeEventListener' in synth) {
+      synth.removeEventListener('voiceschanged', handleVoicesChanged);
     }
+    if (waitTimer !== null) {
+      window.clearTimeout(waitTimer);
+      waitTimer = null;
+    }
+    if (voicesWaitCleanup === cleanup) {
+      voicesWaitCleanup = null;
+    }
+  };
+
+  const complete = (source: 'voiceschanged' | 'timeout') => {
+    if (finished) return;
+    finished = true;
+    cleanup();
+    if (sessionToken !== activeSessionToken) return;
+    if (source === 'voiceschanged') {
+      logSpeechEvent('voiceschanged', { count: synth.getVoices().length });
+    }
+    callback();
+  };
+
+  const handleVoicesChanged = () => {
+    if (synth.getVoices().length > 0) {
+      complete('voiceschanged');
+    }
+  };
+
+  voicesWaitCleanup = cleanup;
+  if ('addEventListener' in synth) {
+    synth.addEventListener('voiceschanged', handleVoicesChanged);
+  }
+  waitTimer = window.setTimeout(() => complete('timeout'), VOICES_CHANGED_WAIT_MS);
+}
+
+function selectVoiceForStage(
+  stage: RetryStage,
+  preferredLang: 'te' | 'en',
+): {
+  availability: VoiceAvailability;
+  voice: SpeechSynthesisVoice | null;
+  lang: string;
+} {
+  const synth = window.speechSynthesis;
+  const voices = synth.getVoices();
+  const availability = resolveVoiceAvailability(preferredLang);
+
+  if (stage === 'primary' || stage === 'primary_retry') {
+    return {
+      availability,
+      voice: availability.selectedVoice,
+      lang:
+        availability.selectedVoice?.lang ??
+        (preferredLang === 'en' ? 'en-IN' : 'te-IN'),
+    };
+  }
+
+  if (stage === 'default_te_in') {
+    const defaultTe =
+      voices.find((v) => v.lang.toLowerCase() === 'te-in' && v.default) ??
+      voices.find((v) => v.lang.toLowerCase() === 'te-in') ??
+      voices.find((v) => v.lang.toLowerCase().startsWith('te')) ??
+      null;
+    return {
+      availability,
+      voice: defaultTe,
+      lang: defaultTe?.lang ?? 'te-IN',
+    };
+  }
+
+  // stage === 'default_voice'
+  const triedTeVoice =
+    voices.find((v) => v.lang.toLowerCase() === 'te-in' && v.default) ??
+    voices.find((v) => v.lang.toLowerCase() === 'te-in') ??
+    voices.find((v) => v.lang.toLowerCase().startsWith('te')) ??
+    null;
+  const distinctDefault = voices.find((v) => v.default && v !== triedTeVoice) ?? null;
+  const browserDefaultVoice = distinctDefault ?? (triedTeVoice ? null : voices.find((v) => v.default) ?? null);
+  return {
+    availability,
+    voice: browserDefaultVoice,
+    lang:
+      browserDefaultVoice?.lang ??
+      (preferredLang === 'en' ? 'en-IN' : 'en-US'),
+  };
+}
+
+function buildPayloadForVoice(
+  trimmedText: string,
+  options: SpeakOptions,
+  stage: RetryStage,
+  voice: SpeechSynthesisVoice | null,
+  voicesLoaded: boolean,
+): string {
+  const preferredLang = options.preferredLanguage ?? 'te';
+  if (preferredLang !== 'te') {
+    return trimmedText;
+  }
+
+  if (stage === 'default_te_in') {
+    return trimmedText;
+  }
+
+  const selectedLang = (voice?.lang ?? '').toLowerCase();
+  if (selectedLang.startsWith('te')) {
+    return trimmedText;
+  }
+
+  if (voicesLoaded && voice) {
+    if (selectedLang.startsWith('hi') && containsTeluguScript(trimmedText)) {
+      return transliterateTeluguToDevanagari(trimmedText);
+    }
+    if (!selectedLang.startsWith('te')) {
+      if (options.fallbackText?.trim()) {
+        return options.fallbackText.trim();
+      }
+      if (containsTeluguScript(trimmedText)) {
+        return transliterateTeluguToLatin(trimmedText);
+      }
+    }
+  }
+
+  return trimmedText;
+}
+
+function nextRetryStage(stage: RetryStage): RetryStage | null {
+  switch (stage) {
+    case 'primary':
+      return 'primary_retry';
+    case 'primary_retry':
+      return 'default_te_in';
+    case 'default_te_in':
+      return 'default_voice';
+    case 'default_voice':
+    default:
+      return null;
   }
 }
 
 function speakViaSynthesis(
   options: SpeakOptions,
-  availability: VoiceAvailability,
   sessionToken: number,
+  stage: RetryStage = 'primary',
 ): void {
   const trimmed = options.text.trim();
   if (!trimmed) {
+    resetSpeakingState();
     options.onEnd?.();
     return;
   }
 
-  if (!availability.synthesisSupported) {
+  if (!isSpeechSynthesisSupported()) {
+    resetSpeakingState();
+    logSpeechEvent('error', { reason: 'speechSynthesis unsupported' });
     options.onError?.();
     return;
   }
 
+  if (sessionToken !== activeSessionToken) return;
+
   const synth = window.speechSynthesis;
-  const voicesLoaded = synth.getVoices().length > 0;
-  const wasBusy = synth.speaking || synth.pending;
-  let settled = false;
 
-  const finishOnce = (asError = false) => {
-    if (settled || sessionToken !== activeSessionToken) return;
-    settled = true;
-    clearTimers();
-    activeUtterance = null;
-    if (asError) {
-      options.onError?.();
-    } else {
-      options.onEnd?.();
-    }
-  };
-
-  let spokenPayload = trimmed;
-  const preferredLang = options.preferredLanguage ?? 'te';
-  const selectedLang = (availability.selectedVoice?.lang ?? '').toLowerCase();
-
-  if (preferredLang === 'te' && !availability.teluguVoiceAvailable && voicesLoaded) {
-    if (selectedLang.startsWith('hi') && containsTeluguScript(trimmed)) {
-      // Indian hi-IN voice reads 1-to-1 Devanagari mapping with authentic Indian/Telugu phonology
-      spokenPayload = transliterateTeluguToDevanagari(trimmed);
-    } else if (options.fallbackText?.trim()) {
-      spokenPayload = options.fallbackText.trim();
-    } else if (containsTeluguScript(trimmed)) {
-      spokenPayload = transliterateTeluguToLatin(trimmed);
-    }
-  }
-
-  const dispatchSpeak = () => {
+  const runAfterVoicesReady = () => {
     if (sessionToken !== activeSessionToken) return;
 
+    const preferredLang = options.preferredLanguage ?? 'te';
+    const voices = synth.getVoices();
+    const voicesLoaded = voices.length > 0;
+    const selection = selectVoiceForStage(stage, preferredLang);
+    options.onVoiceResolved?.(selection.availability);
+
+    const spokenPayload = buildPayloadForVoice(
+      trimmed,
+      options,
+      stage,
+      selection.voice,
+      voicesLoaded,
+    );
+
+    let attemptSettled = false;
+    let started = false;
+
+    const clearAttemptTimers = () => {
+      if (startTimeoutTimer !== null) {
+        window.clearTimeout(startTimeoutTimer);
+        startTimeoutTimer = null;
+      }
+      if (watchdogTimer !== null) {
+        window.clearTimeout(watchdogTimer);
+        watchdogTimer = null;
+      }
+    };
+
+    const retryNextStage = (reason: string) => {
+      if (attemptSettled || sessionToken !== activeSessionToken) return;
+      attemptSettled = true;
+      clearAttemptTimers();
+      cancelSynthesisEngine(`retry_${stage}_${reason}`);
+
+      const nextStage = nextRetryStage(stage);
+      if (!nextStage) {
+        logSpeechEvent('error', { stage, reason: 'all_retries_exhausted' });
+        options.onError?.();
+        return;
+      }
+
+      logSpeechEvent('retry', { fromStage: stage, toStage: nextStage, reason });
+      pendingSpeakTimer = window.setTimeout(() => {
+        pendingSpeakTimer = null;
+        speakViaSynthesis(options, sessionToken, nextStage);
+      }, PRE_SPEAK_CANCEL_DELAY_MS);
+    };
+
     try {
-      if (synth.paused) {
-        synth.resume();
-      }
-
       const utterance = new SpeechSynthesisUtterance(spokenPayload);
-      activeUtterance = utterance;
+      currentUtterance = utterance;
 
-      if (availability.selectedVoice) {
-        utterance.voice = availability.selectedVoice;
-        utterance.lang = availability.selectedVoice.lang;
+      if (selection.voice) {
+        utterance.voice = selection.voice;
+        utterance.lang = selection.voice.lang;
       } else {
-        // When voices list hasn't loaded yet (e.g. Android WebView), request preferred language directly
-        utterance.lang = preferredLang === 'en' ? 'en-IN' : 'te-IN';
+        utterance.lang = selection.lang;
       }
 
-      const selectedNameLower = (availability.selectedVoice?.name ?? '').toLowerCase();
+      const selectedNameLower = (selection.voice?.name ?? '').toLowerCase();
       utterance.volume = 1;
       utterance.rate = options.rate ?? (preferredLang === 'en' ? 0.92 : 0.8);
       utterance.pitch = isLikelyFemaleVoice(selectedNameLower) ? 1.02 : 1.06;
 
-      let started = false;
-
       utterance.onstart = () => {
-        if (sessionToken !== activeSessionToken) return;
+        if (currentUtterance === utterance) {
+          isSpeakingFlag = true;
+        }
+        if (attemptSettled || sessionToken !== activeSessionToken) return;
         started = true;
         synthesisUnlocked = true;
+        if (startTimeoutTimer !== null) {
+          window.clearTimeout(startTimeoutTimer);
+          startTimeoutTimer = null;
+        }
+        logSpeechEvent('start', {
+          stage,
+          voice: selection.voice?.name ?? 'browser-default',
+          lang: utterance.lang,
+          rate: utterance.rate,
+        });
         options.onStart?.();
       };
 
       utterance.onend = () => {
-        finishOnce(false);
+        if (currentUtterance === utterance) {
+          resetSpeakingState();
+        }
+        if (attemptSettled || sessionToken !== activeSessionToken) return;
+        attemptSettled = true;
+        clearAttemptTimers();
+        logSpeechEvent('end', {
+          stage,
+          voice: selection.voice?.name ?? 'browser-default',
+        });
+        options.onEnd?.();
       };
 
       utterance.onerror = (event) => {
+        if (currentUtterance === utterance) {
+          resetSpeakingState();
+        }
+        logSpeechEvent('error', {
+          stage,
+          error: event.error,
+          started,
+          voice: selection.voice?.name ?? 'browser-default',
+        });
+
+        if (sessionToken !== activeSessionToken) return;
         if (event.error === 'interrupted' || event.error === 'canceled') {
+          if (!attemptSettled) {
+            attemptSettled = true;
+            clearAttemptTimers();
+            options.onEnd?.();
+          }
           return;
         }
-        finishOnce(true);
+
+        if (!started) {
+          retryNextStage(`onerror_${event.error}`);
+          return;
+        }
+
+        if (!attemptSettled) {
+          attemptSettled = true;
+          clearAttemptTimers();
+          options.onError?.();
+        }
       };
 
-      const maxWaitMs = Math.max(6000, Math.min(45000, spokenPayload.length * 220));
-      watchdogTimer = window.setTimeout(() => {
-        if (!started && isSpeechSynthesisSupported()) {
-          try {
-            if (synth.speaking || synth.pending) {
-              synth.cancel();
-            }
-          } catch {
-            // Ignore
-          }
+      // 1.5s start timeout: if browser never fires onstart, cancel and walk retry ladder
+      startTimeoutTimer = window.setTimeout(() => {
+        startTimeoutTimer = null;
+        if (!started && !attemptSettled && sessionToken === activeSessionToken) {
+          retryNextStage('start_timeout_1500ms');
         }
-        finishOnce(false);
+      }, START_TIMEOUT_MS);
+
+      const maxWaitMs = Math.max(8000, Math.min(45000, spokenPayload.length * 240));
+      watchdogTimer = window.setTimeout(() => {
+        watchdogTimer = null;
+        if (attemptSettled || sessionToken !== activeSessionToken) return;
+        attemptSettled = true;
+        clearAttemptTimers();
+        cancelSynthesisEngine('watchdog_timeout');
+        options.onEnd?.();
       }, maxWaitMs);
 
+      isSpeakingFlag = true;
+      // Always resume in case browser speechSynthesis engine was left paused
+      synth.resume();
       synth.speak(utterance);
-      if (synth.paused) {
-        synth.resume();
+      synth.resume();
+    } catch (err) {
+      resetSpeakingState();
+      logSpeechEvent('error', { stage, exception: String(err) });
+      if (!started) {
+        retryNextStage('speak_exception');
+      } else if (!attemptSettled && sessionToken === activeSessionToken) {
+        attemptSettled = true;
+        clearAttemptTimers();
+        options.onError?.();
       }
-    } catch {
-      finishOnce(true);
     }
   };
 
-  if (wasBusy) {
-    pendingSpeakTimer = window.setTimeout(() => {
-      pendingSpeakTimer = null;
-      dispatchSpeak();
-    }, 50);
-  } else {
-    dispatchSpeak();
-  }
+  waitForVoicesThenRun(sessionToken, runAfterVoicesReady);
 }
 
 export function speakText(options: SpeakOptions): VoiceAvailability {
   const preferredLang = options.preferredLanguage ?? 'te';
-  const availability = resolveVoiceAvailability(preferredLang);
+  const initialAvailability = resolveVoiceAvailability(preferredLang);
   const trimmed = options.text.trim();
 
   if (!trimmed) {
+    resetSpeakingState();
     options.onEnd?.();
-    return availability;
+    return initialAvailability;
   }
 
+  // Always cancel any prior speech/audio and reset state before scheduling the new speak
   stopSpeaking();
   const sessionToken = activeSessionToken;
 
   if (preferredLang === 'te' && options.phraseKey) {
     phraseAudioActive = true;
+    isSpeakingFlag = true;
     playPhraseAudioIfAvailable(options.phraseKey, {
       onStart: () => {
         if (sessionToken === activeSessionToken) {
           phraseAudioActive = true;
+          isSpeakingFlag = true;
           options.onStart?.();
         }
       },
       onEnd: () => {
         if (sessionToken === activeSessionToken) {
-          phraseAudioActive = false;
+          resetSpeakingState();
           options.onEnd?.();
         }
       },
       onFallback: () => {
         if (sessionToken === activeSessionToken) {
-          phraseAudioActive = false;
-          speakViaSynthesis(options, availability, sessionToken);
+          resetSpeakingState();
+          cancelSynthesisEngine('before_phrase_fallback');
+          pendingSpeakTimer = window.setTimeout(() => {
+            pendingSpeakTimer = null;
+            speakViaSynthesis(options, sessionToken, 'primary');
+          }, PRE_SPEAK_CANCEL_DELAY_MS);
         }
       },
     });
-    return availability;
+    return initialAvailability;
   }
 
-  speakViaSynthesis(options, availability, sessionToken);
-  return availability;
+  // Wait ~100ms after speechSynthesis.cancel() before speaking
+  pendingSpeakTimer = window.setTimeout(() => {
+    pendingSpeakTimer = null;
+    speakViaSynthesis(options, sessionToken, 'primary');
+  }, PRE_SPEAK_CANCEL_DELAY_MS);
+
+  return initialAvailability;
 }

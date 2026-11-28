@@ -224,6 +224,15 @@ const audioAvailabilityCache = new Map<string, boolean>();
 let activeAudioElement: HTMLAudioElement | null = null;
 let activeAudioToken = 0;
 
+function logAudioEvent(event: string, details?: Record<string, unknown>): void {
+  const timestamp = new Date().toISOString();
+  if (details) {
+    console.info(`[Bujji Audio][${timestamp}] ${event}`, details);
+  } else {
+    console.info(`[Bujji Audio][${timestamp}] ${event}`);
+  }
+}
+
 export function getAudioUrlForPhrase(phraseKey: string): string {
   return `/audio/${encodeURIComponent(phraseKey)}.mp3`;
 }
@@ -259,7 +268,11 @@ async function checkPhraseAudioExists(phraseKey: string): Promise<boolean> {
 export function stopPhraseAudio(): void {
   activeAudioToken += 1;
   if (activeAudioElement) {
+    logAudioEvent('cancel', { src: activeAudioElement.src });
     try {
+      activeAudioElement.onplay = null;
+      activeAudioElement.onended = null;
+      activeAudioElement.onerror = null;
       activeAudioElement.pause();
       activeAudioElement.currentTime = 0;
     } catch {
@@ -277,7 +290,8 @@ export interface PlayPhraseAudioCallbacks {
 
 /**
  * Checks if /public/audio/<phraseKey>.mp3 exists and plays it.
- * Calls onFallback() immediately if missing or unplayable so speechSynthesis can speak instead.
+ * Stops any active audio first, creates a fresh Audio object, resets currentTime = 0,
+ * and calls load() before play(). Calls onFallback() if missing or unplayable.
  */
 export function playPhraseAudioIfAvailable(
   phraseKey: string,
@@ -317,21 +331,27 @@ export function playPhraseAudioIfAvailable(
     audio.onplay = () => {
       if (token !== activeAudioToken) return;
       started = true;
+      logAudioEvent('start', { phraseKey, src: audio.src });
       callbacks.onStart();
     };
 
     audio.onended = () => {
+      logAudioEvent('end', { phraseKey });
       finish(false);
     };
 
     audio.onerror = () => {
+      logAudioEvent('error', { phraseKey, started });
       audioAvailabilityCache.set(phraseKey, false);
       finish(!started);
     };
 
     try {
+      audio.currentTime = 0;
+      audio.load();
       await audio.play();
-    } catch {
+    } catch (err) {
+      logAudioEvent('error', { phraseKey, started, reason: String(err) });
       finish(!started);
     }
   })();

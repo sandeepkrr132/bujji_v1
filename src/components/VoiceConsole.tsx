@@ -316,7 +316,7 @@ export function VoiceConsole({
           </span>
 
           <div data-skip-first-tap="true" className="flex items-center gap-2">
-            {isSpeaking ? (
+            {isSpeaking && (
               <button
                 type="button"
                 onClick={onStopSpeaking}
@@ -326,18 +326,17 @@ export function VoiceConsole({
                 <VolumeX className="w-4 h-4" aria-hidden="true" />
                 <span>మాట్లాడటం ఆపండి · Stop</span>
               </button>
-            ) : (
-              capabilities.synthesisSupported && (
-                <button
-                  type="button"
-                  onClick={onReplayResponse}
-                  aria-label="చివరి సమాధానం మళ్ళీ వినండి (Replay Bujji response)"
-                  className="min-h-[44px] px-3.5 py-2 rounded-xl border border-blue-300 bg-white text-blue-950 text-sm font-semibold inline-flex items-center gap-2 hover:bg-blue-100 cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <RotateCcw className="w-4 h-4" aria-hidden="true" />
-                  <span>మళ్ళీ వినండి · Replay</span>
-                </button>
-              )
+            )}
+            {capabilities.synthesisSupported && (
+              <button
+                type="button"
+                onClick={onReplayResponse}
+                aria-label="చివరి సమాధానం మళ్ళీ వినండి (Replay Bujji response)"
+                className="min-h-[44px] px-3.5 py-2 rounded-xl border border-blue-300 bg-white text-blue-950 text-sm font-semibold inline-flex items-center gap-2 hover:bg-blue-100 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                <span>మళ్ళీ వినండి · Replay</span>
+              </button>
             )}
           </div>
         </div>

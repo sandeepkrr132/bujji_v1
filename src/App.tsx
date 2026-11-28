@@ -224,8 +224,14 @@ export default function App() {
       updateMessages((prev) => [sharedMessage, ...prev]);
       updateCurrentMessageIndex(0);
       updateActivePanel('messages');
-      setResponseTe('మీరు షేర్ చేసిన మెసేజ్ తెరిచాను. వినడానికి "చదువు" నొక్కండి.');
-      setResponseEn('Opened your shared message. Tap Read to hear it aloud.');
+      const sharedTe = 'మీరు షేర్ చేసిన మెసేజ్ తెరిచాను. వినడానికి "చదువు" నొక్కండి.';
+      const sharedEn = 'Opened your shared message. Tap Read to hear it aloud.';
+      setResponseTe(sharedTe);
+      setResponseEn(sharedEn);
+      lastSpokenTextRef.current = {
+        te: sharedTe,
+        en: sharedEn,
+      };
     }
   }, [updateActivePanel, updateCurrentMessageIndex, updateMessages]);
 
@@ -261,6 +267,7 @@ export default function App() {
       };
 
       const targetSession = options?.sessionId ?? flowSessionIdRef.current;
+      setIsSpeaking(false);
 
       const handleDone = () => {
         setIsSpeaking(false);
@@ -284,6 +291,15 @@ export default function App() {
           if (targetSession === flowSessionIdRef.current) {
             options?.onSpeechFinished?.();
           }
+        },
+        onVoiceResolved: (resolved) => {
+          if (!resolved.synthesisSupported) return;
+          setCapabilities((prev) => ({
+            ...prev,
+            synthesisSupported: true,
+            teluguVoiceAvailable: resolved.teluguVoiceAvailable,
+            selectedVoiceName: resolved.selectedVoiceName,
+          }));
         },
       });
 
@@ -1633,24 +1649,57 @@ export default function App() {
 
   const handleReplayResponse = useCallback(() => {
     markStarted();
+    flowSessionIdRef.current += 1;
+    const sessionId = flowSessionIdRef.current;
+
+    clearListenDelayTimer();
+    recognitionRef.current?.abort();
+    setListeningState('idle');
+    setListeningPurpose('command');
+    setFeedback(null);
+    setIsSpeaking(false);
+
     const preferredLang = localeRef.current === 'en-IN' ? 'en' : 'te';
     const last = lastSpokenTextRef.current;
+    const textToSpeak =
+      preferredLang === 'en'
+        ? (last.en || responseEn).trim()
+        : (last.te || responseTe).trim();
+
+    if (!textToSpeak) return;
+
     if (!isSpeechSynthesisSupported() && !(preferredLang === 'te' && last.phraseKey)) {
       setFeedback(createAppFeedback('SYNTHESIS_UNAVAILABLE'));
       return;
     }
+
     speakText({
-      text: preferredLang === 'en' ? last.en : last.te,
+      text: textToSpeak,
       phraseKey: preferredLang === 'te' ? last.phraseKey : undefined,
       preferredLanguage: preferredLang,
-      onStart: () => setIsSpeaking(true),
-      onEnd: () => setIsSpeaking(false),
+      onStart: () => {
+        if (sessionId === flowSessionIdRef.current) {
+          setIsSpeaking(true);
+        }
+      },
+      onEnd: () => {
+        setIsSpeaking(false);
+      },
       onError: () => {
         setIsSpeaking(false);
         setFeedback(createAppFeedback('SYNTHESIS_UNAVAILABLE'));
       },
+      onVoiceResolved: (resolved) => {
+        if (!resolved.synthesisSupported) return;
+        setCapabilities((prev) => ({
+          ...prev,
+          synthesisSupported: true,
+          teluguVoiceAvailable: resolved.teluguVoiceAvailable,
+          selectedVoiceName: resolved.selectedVoiceName,
+        }));
+      },
     });
-  }, [markStarted]);
+  }, [clearListenDelayTimer, markStarted, responseEn, responseTe]);
 
   const handleUserMessageSubmit = useCallback(
     (senderName: string, content: string) => {
