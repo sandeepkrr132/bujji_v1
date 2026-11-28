@@ -1,8 +1,8 @@
 [
   {
     "id": "contact-amma",
-    "name": "Lakshmi",
-    "teluguName": "లక్ష్మి",
+    "name": "Vani",
+    "teluguName": "వని",
     "relationshipEn": "Amma",
     "relationshipTe": "అమ్మ",
     "aliases": [
@@ -11,13 +11,13 @@
       "mother",
       "mom",
       "ammi",
-      "lakshmi",
+      "vani",
       "అమ్మ",
       "అమ్మా",
       "అమ్మకి",
       "మా",
       "మాకి",
-      "లక్ష్మి",
+      "వని",
       "మా అమ్మ"
     ],
     "phones": [
@@ -34,8 +34,8 @@
   },
   {
     "id": "contact-nanna",
-    "name": "Venkateswara Rao",
-    "teluguName": "వెంకటేశ్వర రావు",
+    "name": "Purushotham",
+    "teluguName": "పూరుషోతం",
     "relationshipEn": "Nanna",
     "relationshipTe": "నాన్న",
     "aliases": [
@@ -43,11 +43,10 @@
       "father",
       "dad",
       "nana",
-      "venkateswara",
-      "venkateswararao",
+      "purushotham",
+      "పూరుషోతం",
       "నాన్న",
-      "వెంకటేశ్వర రావు",
-      "వెంకటేశ్వర"
+      "పూరుషోతం"
     ],
     "phones": [
       {
