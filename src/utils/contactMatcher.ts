@@ -1,4 +1,5 @@
 import type { Contact } from '../types/bujji';
+import { stripTeluguSuffixes } from './teluguSuffixes';
 
 export type ContactMatchResult =
   | { status: 'matched'; contact: Contact }
@@ -15,19 +16,7 @@ function normalizeToken(value: string): string {
 }
 
 function stripCommonSuffixes(token: string): string {
-  const suffixes = ['గారికి', 'గారిని', 'గారు', 'కి', 'కు', 'ని', 'gariki', 'garu', 'ki', 'ku'];
-  let cleaned = normalizeToken(token);
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const suffix of suffixes) {
-      if (cleaned.endsWith(suffix) && cleaned.length > suffix.length + 1) {
-        cleaned = cleaned.slice(0, -suffix.length).trim();
-        changed = true;
-      }
-    }
-  }
-  return cleaned;
+  return stripTeluguSuffixes(token);
 }
 
 /**

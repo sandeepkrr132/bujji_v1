@@ -1,4 +1,3 @@
-import { DEMO_CONTACTS } from '../data/demoData';
 import type { Contact, ContactOrigin, PhoneNumberOption, PhoneType } from '../types/bujji';
 
 export const CONTACTS_STORAGE_KEY = 'bujji_caregiver_contacts_v1';
@@ -41,16 +40,6 @@ export function getOriginBadgeLabel(origin: ContactOrigin): {
     default:
       return { en: 'Mine', te: 'నాది' };
   }
-}
-
-export function cloneDemoContacts(): Contact[] {
-  return DEMO_CONTACTS.map((c) => ({
-    ...c,
-    aliases: [...c.aliases],
-    phones: c.phones.map((p) => ({ ...p })),
-    isDemo: true,
-    origin: 'demo',
-  }));
 }
 
 function isValidPhoneType(val: unknown): val is PhoneType {
@@ -134,23 +123,23 @@ function sanitizeStoredContact(raw: unknown): Contact | null {
 
 export function loadStoredContacts(): Contact[] {
   if (typeof window === 'undefined' || !window.localStorage) {
-    return cloneDemoContacts();
+    return [];
   }
 
   try {
     const raw = window.localStorage.getItem(CONTACTS_STORAGE_KEY);
     if (!raw) {
-      return cloneDemoContacts();
+      return [];
     }
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) {
-      return cloneDemoContacts();
+      return [];
     }
     return parsed
       .map(sanitizeStoredContact)
       .filter((c): c is Contact => c !== null);
   } catch {
-    return cloneDemoContacts();
+    return [];
   }
 }
 

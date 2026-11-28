@@ -6,7 +6,6 @@ import { ErrorBanner } from './components/ErrorBanner';
 import { HeaderGreeting } from './components/HeaderGreeting';
 import { MessageReaderPanel } from './components/MessageReaderPanel';
 import { VoiceConsole } from './components/VoiceConsole';
-import { DEMO_MESSAGES } from './data/demoData';
 import type {
   ActivePanel,
   AppFeedback,
@@ -34,7 +33,6 @@ import {
   type ContactMatchResult,
 } from './utils/contactMatcher';
 import {
-  cloneDemoContacts,
   getContactOrigin,
   loadStoredContacts,
   saveStoredContacts,
@@ -57,6 +55,7 @@ import {
   stopSpeaking,
   unlockSpeechSynthesis,
 } from './utils/speechSynthesis';
+import { getDemoContacts, getDemoMessages } from './data/demoData';
 
 const INITIAL_RESPONSE_TE =
   'ప్రారంభించడానికి స్క్రీన్ మీద ఎక్కడైనా నొక్కండి.';
@@ -73,8 +72,9 @@ const EMPTY_MESSAGE_PROMPT: MessagePromptState = {
 
 export default function App() {
   const [contacts, setContacts] = useState<Contact[]>(() => loadStoredContacts());
-  const [messages, setMessages] = useState<VoiceMessage[]>(DEMO_MESSAGES);
+  const [messages, setMessages] = useState<VoiceMessage[]>([]);
   const [currentMessageIndex, setCurrentMessageIndex] = useState<number>(0);
+  const [demoLoaded, setDemoLoaded] = useState<boolean>(false);
 
   const [hasStarted, setHasStarted] = useState<boolean>(false);
   const [isContactEditorOpen, setIsContactEditorOpen] = useState<boolean>(false);
@@ -116,7 +116,7 @@ export default function App() {
   const followUpSilentRoundsRef = useRef<number>(0);
   const callStateRef = useRef<CallFlowState>({ status: 'idle' });
   const messagePromptRef = useRef<MessagePromptState>(EMPTY_MESSAGE_PROMPT);
-  const messagesRef = useRef<VoiceMessage[]>(DEMO_MESSAGES);
+  const messagesRef = useRef<VoiceMessage[]>([]);
   const currentMessageIndexRef = useRef<number>(0);
   const activePanelRef = useRef<ActivePanel | null>(null);
   const flowSessionIdRef = useRef<number>(0);
@@ -205,6 +205,33 @@ export default function App() {
       };
     }
     return undefined;
+  }, []);
+
+  // Load demo data from JSON files
+  useEffect(() => {
+    let mounted = true;
+    async function loadDemo() {
+      try {
+        const [contacts, messages] = await Promise.all([
+          getDemoContacts(),
+          getDemoMessages(),
+        ]);
+        if (mounted) {
+          setContacts((prev) => [...contacts, ...prev.filter((c) => getContactOrigin(c) !== 'demo')]);
+          setMessages(messages);
+          messagesRef.current = messages;
+          setDemoLoaded(true);
+        }
+      } catch {
+        if (mounted) {
+          setDemoLoaded(true);
+        }
+      }
+    }
+    loadDemo();
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -2212,7 +2239,7 @@ export default function App() {
   );
 
   const handleResetToDemoContacts = useCallback(() => {
-    updateContacts(() => cloneDemoContacts());
+    updateContacts((prev) => prev.filter((c) => getContactOrigin(c) === 'demo'));
   }, [updateContacts]);
 
   const handleDeleteAllMyContacts = useCallback(() => {

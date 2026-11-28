@@ -49,11 +49,6 @@ export type MicPermissionStatus = 'granted' | 'denied' | 'unsupported';
 
 let micPermissionPromise: Promise<MicPermissionStatus> | null = null;
 let sharedAudioContext: AudioContext | null = null;
-let cachedBeepWavDataUri: string | null = null;
-let sharedBeepAudio: HTMLAudioElement | null = null;
-let beepAudioUnlocked = false;
-let beepUnlockInFlight = false;
-let beepRequestedDuringUnlock = false;
 
 function logSpeechEvent(
   eventName: string,
@@ -65,77 +60,6 @@ function logSpeechEvent(
   } else {
     console.info(`[Bujji Speech][${timestamp}] ${eventName}`, detail ?? {});
   }
-}
-
-function getBeepWavDataUri(): string {
-  if (cachedBeepWavDataUri) return cachedBeepWavDataUri;
-
-  const sampleRate = 22050;
-  const durationSeconds = 0.2;
-  const numSamples = Math.floor(sampleRate * durationSeconds);
-  const dataSize = numSamples * 2;
-  const buffer = new ArrayBuffer(44 + dataSize);
-  const view = new DataView(buffer);
-
-  const writeAscii = (offset: number, text: string) => {
-    for (let i = 0; i < text.length; i += 1) {
-      view.setUint8(offset + i, text.charCodeAt(i));
-    }
-  };
-
-  writeAscii(0, 'RIFF');
-  view.setUint32(4, 36 + dataSize, true);
-  writeAscii(8, 'WAVE');
-  writeAscii(12, 'fmt ');
-  view.setUint32(16, 16, true); // PCM chunk size
-  view.setUint16(20, 1, true); // PCM format
-  view.setUint16(22, 1, true); // Mono
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 2, true); // Byte rate
-  view.setUint16(32, 2, true); // Block align
-  view.setUint16(34, 16, true); // Bits per sample
-  writeAscii(36, 'data');
-  view.setUint32(40, dataSize, true);
-
-  for (let i = 0; i < numSamples; i += 1) {
-    const t = i / sampleRate;
-    let freq = 0;
-    let env = 0;
-
-    if (t < 0.085) {
-      freq = 784; // G5
-      const fadeIn = Math.min(1, t / 0.008);
-      const fadeOut = Math.min(1, (0.085 - t) / 0.01);
-      env = Math.min(fadeIn, fadeOut);
-    } else if (t >= 0.095 && t < 0.2) {
-      freq = 1046.5; // C6
-      const localT = t - 0.095;
-      const fadeIn = Math.min(1, localT / 0.008);
-      const fadeOut = Math.min(1, (0.2 - t) / 0.02);
-      env = Math.min(fadeIn, fadeOut);
-    }
-
-    const sample =
-      freq > 0 ? Math.sin(2 * Math.PI * freq * t) * env * 0.72 : 0;
-    view.setInt16(44 + i * 2, Math.round(sample * 32767), true);
-  }
-
-  const bytes = new Uint8Array(buffer);
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  cachedBeepWavDataUri = `data:audio/wav;base64,${btoa(binary)}`;
-  return cachedBeepWavDataUri;
-}
-
-function getOrCreateBeepAudio(): HTMLAudioElement | null {
-  if (typeof Audio === 'undefined') return null;
-  if (!sharedBeepAudio) {
-    sharedBeepAudio = new Audio(getBeepWavDataUri());
-    sharedBeepAudio.preload = 'auto';
-  }
-  return sharedBeepAudio;
 }
 
 async function playWebAudioBeep(): Promise<void> {
@@ -181,37 +105,6 @@ async function playWebAudioBeep(): Promise<void> {
   }
 }
 
-function playAudioElementBeep(): void {
-  const audio = getOrCreateBeepAudio();
-  if (!audio) {
-    void playWebAudioBeep();
-    return;
-  }
-
-  try {
-    audio.pause();
-    audio.currentTime = 0;
-  } catch {
-    // Ignore rewind errors before playback
-  }
-  audio.muted = false;
-  audio.volume = 0.85;
-
-  const playPromise = audio.play();
-  if (playPromise && typeof playPromise.then === 'function') {
-    playPromise
-      .then(() => {
-        beepAudioUnlocked = true;
-        logSpeechEvent('beep', { method: 'wav_audio' });
-      })
-      .catch(() => {
-        void playWebAudioBeep();
-      });
-  } else {
-    logSpeechEvent('beep', { method: 'wav_audio_sync' });
-  }
-}
-
 export function unlockListeningBeep(): void {
   if (typeof window === 'undefined') return;
   try {
@@ -236,55 +129,11 @@ export function unlockListeningBeep(): void {
   } catch {
     // Ignore AudioContext restrictions
   }
-
-  const audio = getOrCreateBeepAudio();
-  if (audio && !beepAudioUnlocked && !beepUnlockInFlight) {
-    beepUnlockInFlight = true;
-    beepRequestedDuringUnlock = false;
-    try {
-      audio.muted = true;
-      audio.volume = 0;
-      audio.currentTime = 0;
-      const p = audio.play();
-      if (p && typeof p.then === 'function') {
-        p.then(() => {
-          beepAudioUnlocked = true;
-          beepUnlockInFlight = false;
-          if (beepRequestedDuringUnlock) {
-            beepRequestedDuringUnlock = false;
-            playAudioElementBeep();
-          } else {
-            audio.pause();
-            audio.currentTime = 0;
-            audio.muted = false;
-          }
-        }).catch(() => {
-          beepUnlockInFlight = false;
-          if (beepRequestedDuringUnlock) {
-            beepRequestedDuringUnlock = false;
-            void playWebAudioBeep();
-          }
-        });
-      } else {
-        beepAudioUnlocked = true;
-        beepUnlockInFlight = false;
-        audio.pause();
-        audio.currentTime = 0;
-        audio.muted = false;
-      }
-    } catch {
-      beepUnlockInFlight = false;
-    }
-  }
 }
 
 export function playListeningStartBeep(): void {
   if (typeof window === 'undefined') return;
-  if (beepUnlockInFlight) {
-    beepRequestedDuringUnlock = true;
-    return;
-  }
-  playAudioElementBeep();
+  void playWebAudioBeep();
 }
 
 /**

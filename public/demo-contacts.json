@@ -1,0 +1,249 @@
+[
+  {
+    "id": "contact-amma",
+    "name": "Lakshmi",
+    "teluguName": "లక్ష్మి",
+    "relationshipEn": "Amma",
+    "relationshipTe": "అమ్మ",
+    "aliases": [
+      "amma",
+      "ama",
+      "mother",
+      "mom",
+      "ammi",
+      "lakshmi",
+      "అమ్మ",
+      "అమ్మా",
+      "అమ్మకి",
+      "మా",
+      "మాకి",
+      "లక్ష్మి",
+      "మా అమ్మ"
+    ],
+    "phones": [
+      {
+        "id": "amma-mobile",
+        "type": "mobile",
+        "labelTe": "మొ Dumas",
+        "labelEn": "Mobile",
+        "number": "+91 98480 12345"
+      }
+    ],
+    "isDemo": true,
+    "origin": "demo"
+  },
+  {
+    "id": "contact-nanna",
+    "name": "Venkateswara Rao",
+    "teluguName": "వెంకటేశ్వర రావు",
+    "relationshipEn": "Nanna",
+    "relationshipTe": "నాన్న",
+    "aliases": [
+      "nanna",
+      "father",
+      "dad",
+      "nana",
+      "venkateswara",
+      "venkateswararao",
+      "నాన్న",
+      "వెంకటేశ్వర రావు",
+      "వెంకటేశ్వర"
+    ],
+    "phones": [
+      {
+        "id": "nanna-mobile",
+        "type": "mobile",
+        "labelTe": "మొ Dumas",
+        "labelEn": "Mobile",
+        "number": "+91 98480 23456"
+      },
+      {
+        "id": "nanna-home",
+        "type": "home",
+        "labelTe": "ఇంటి నంబర్",
+        "labelEn": "Home",
+        "number": "+91 40 2345 6789"
+      }
+    ],
+    "isDemo": true,
+    "origin": "demo"
+  },
+  {
+    "id": "contact-wife",
+    "name": "Padma",
+    "teluguName": "పద్మ",
+    "relationshipEn": "Wife",
+    "relationshipTe": "భార్య",
+    "aliases": [
+      "wife",
+      "spouse",
+      "bharya",
+      "padma",
+      "భార్య",
+      "పద్మ"
+    ],
+    "phones": [
+      {
+        "id": "wife-mobile",
+        "type": "mobile",
+        "labelTe": "మొ Dumas",
+        "labelEn": "Mobile",
+        "number": "+91 98490 34567"
+      }
+    ],
+    "isDemo": true,
+    "origin": "demo"
+  },
+  {
+    "id": "contact-brother",
+    "name": "Ravi",
+    "teluguName": "రవి",
+    "relationshipEn": "Brother",
+    "relationshipTe": "అన్న",
+    "aliases": [
+      "brother",
+      "bro",
+      "anna",
+      "annayya",
+      "thammudu",
+      "tammudu",
+      "ravi",
+      "అన్న",
+      "అన్నయ్య",
+      "తమ్ముడు",
+      "రవి"
+    ],
+    "phones": [
+      {
+        "id": "brother-mobile",
+        "type": "mobile",
+        "labelTe": "మొ Dumas",
+        "labelEn": "Mobile",
+        "number": "+91 98491 45678"
+      }
+    ],
+    "isDemo": true,
+    "origin": "demo"
+  },
+  {
+    "id": "contact-suresh-doctor",
+    "name": "Dr. Suresh",
+    "teluguName": "డా. సురేష్",
+    "relationshipEn": "Family Doctor",
+    "relationshipTe": "కుటుంబ డాక్టర్",
+    "aliases": [
+      "suresh",
+      "doctor",
+      "dr suresh",
+      "doctor suresh",
+      "సురేష్",
+      "డాక్టర్",
+      "డాక్టర్ సురేష్"
+    ],
+    "phones": [
+      {
+        "id": "suresh-doc-clinic",
+        "type": "work",
+        "labelTe": "క్లినిక్",
+        "labelEn": "Clinic",
+        "number": "+91 98660 55111"
+      }
+    ],
+    "isDemo": true,
+    "origin": "demo"
+  },
+  {
+    "id": "contact-suresh-neighbor",
+    "name": "Suresh Neighbor",
+    "teluguName": "సురేష్ (పక్కింటి)",
+    "relationshipEn": "Neighbor",
+    "relationshipTe": "పక్కింటి వారు",
+    "aliases": [
+      "suresh",
+      "neighbor",
+      "neighbor suresh",
+      "సురేష్",
+      "పక్కింటి సురేష్"
+    ],
+    "phones": [
+      {
+        "id": "suresh-neighbor-mobile",
+        "type": "mobile",
+        "labelTe": "మొ Dumas",
+        "labelEn": "Mobile",
+        "number": "+91 98660 66222"
+      }
+    ],
+    "isDemo": true,
+    "origin": "demo"
+  },
+  {
+    "id": "contact-sita",
+    "name": "Sita",
+    "teluguName": "సీత",
+    "relationshipEn": "Sister",
+    "relationshipTe": "అక్క",
+    "aliases": [
+      "sita",
+      "sister",
+      "akka",
+      "chelli",
+      "సీత",
+      "అక్క",
+      "చెల్లి"
+    ],
+    "phones": [
+      {
+        "id": "sita-mobile",
+        "type": "mobile",
+        "labelTe": "మొ Dumas",
+        "labelEn": "Mobile",
+        "number": "+91 97012 88990"
+      }
+    ],
+    "isDemo": true,
+    "origin": "demo"
+  },
+  {
+    "id": "contact-ramesh",
+    "name": "Ramesh",
+    "teluguName": "రమేష్",
+    "relationshipEn": "Milk Delivery",
+    "relationshipTe": "పాల వ్యాపారి",
+    "aliases": [
+      "ramesh",
+      "milkman",
+      "milk",
+      "రమేష్",
+      "పాలు"
+    ],
+    "phones": [
+      {
+        "id": "ramesh-mobile",
+        "type": "mobile",
+        "labelTe": "మొ Dumas",
+        "labelEn": "Mobile",
+        "number": "+91 97010 77889"
+      }
+    ],
+    "isDemo": true,
+    "origin": "demo"
+  },
+  {
+    "id": "contact-gopal-no-phone",
+    "name": "Gopal",
+    "teluguName": "గోపాల్",
+    "relationshipEn": "Uncle (No number)",
+    "relationshipTe": "మావయ్య (నంబర్ లేదు)",
+    "aliases": [
+      "gopal",
+      "uncle",
+      "mavayya",
+      "గోపాల్",
+      "మావయ్య"
+    ],
+    "phones": [],
+    "isDemo": true,
+    "origin": "demo"
+  }
+]

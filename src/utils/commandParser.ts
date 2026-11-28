@@ -3,6 +3,7 @@ import type {
   VoiceCommandIntent,
   YesNoResult,
 } from '../types/bujji';
+import { stripTeluguSuffixes } from './teluguSuffixes';
 
 const WAKE_WORDS = [
   'హే బుజ్జి',
@@ -237,34 +238,6 @@ function stripWakeWords(text: string): string {
   return cleaned;
 }
 
-function stripTeluguSuffixes(query: string): string {
-  let result = query.trim();
-  const suffixes = [
-    'గారికి',
-    'గారిని',
-    'గారి',
-    'కి',
-    'కు',
-    'ని',
-    'gariki',
-    'garu',
-    'ki',
-    'ku',
-  ];
-
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const suffix of suffixes) {
-      if (result.endsWith(suffix) && result.length > suffix.length + 1) {
-        result = result.slice(0, -suffix.length).trim();
-        changed = true;
-      }
-    }
-  }
-
-  return result;
-}
 
 function extractMessageSenderQuery(candidate: string): string {
   let remaining = candidate;

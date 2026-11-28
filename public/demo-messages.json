@@ -1,0 +1,52 @@
+[
+  {
+    "id": "msg-demo-1",
+    "contactId": "contact-amma",
+    "senderEn": "Amma (Lakshmi)",
+    "senderTe": "అమ్మ (లక్ష్మి)",
+    "shortSenderTe": "అమ్మ",
+    "receivedLabel": "నమూనా మెసేజ్ · ఉదయం 10:15",
+    "content": "నాన్నా, మధ్యాహ్నం భోజనం సమయానికి తిను. మందులు వేసుకోవడం మర్చిపోకు.",
+    "source": "demo"
+  },
+  {
+    "id": "msg-demo-2",
+    "contactId": "contact-nanna",
+    "senderEn": "Nanna (Venkateswara Rao)",
+    "senderTe": "నాన్న (వెంకటేశ్వర రావు)",
+    "shortSenderTe": "నాన్న",
+    "receivedLabel": "నమూనా మెసేజ్ · ఉదయం 11:30",
+    "content": "రాత్రికి ఇంటికి వచ్చేటప్పుడు మందుల దుకాణం దగ్గర నా బీపీ టాబ్లెట్లు, కంటి చుక్కల మందు తీసుకురా. అలాగే పాల ప్యాకెట్లు రెండు, కొంచెం పెరుగు కూడా తీసుకుని రా. ఇంటికి బయలుదేరే ముందు నాకు ఒక్కసారి ఫోన్ చేయి.",
+    "source": "demo"
+  },
+  {
+    "id": "msg-demo-3",
+    "contactId": "contact-suresh-doctor",
+    "senderEn": "Dr. Suresh",
+    "senderTe": "డా. సురేష్",
+    "shortSenderTe": "డా. సురేష్",
+    "receivedLabel": "నమూనా మెసేజ్ · నిన్న సాయంత్రం",
+    "content": "రేపు ఉదయం 10 గంటలకు క్లినిక్‌కు రండి. రక్తపోటు పరీక్ష చేయాలి.",
+    "source": "demo"
+  },
+  {
+    "id": "msg-demo-4",
+    "contactId": "contact-brother",
+    "senderEn": "Ravi (Brother)",
+    "senderTe": "రవి (అన్న)",
+    "shortSenderTe": "రవి",
+    "receivedLabel": "నమూనా మెసేజ్ · నిన్న రాత్రి",
+    "content": "",
+    "source": "demo"
+  },
+  {
+    "id": "msg-demo-5",
+    "contactId": "contact-sita",
+    "senderEn": "Sita (Sister)",
+    "senderTe": "సీత (అక్క)",
+    "shortSenderTe": "సీత",
+    "receivedLabel": "నమూనా మెసేజ్ · 2 రోజుల క్రితం",
+    "content": "ఆదివారం మధ్యాహ్నం భోజనానికి మా ఇంటికి రండి. పిల్లలందరూ మిమ్మల్ని చూడాలని అడుగుతున్నారు.",
+    "source": "demo"
+  }
+]
