@@ -18,6 +18,24 @@ export const PHRASE_CATALOG: PhraseCatalogEntry[] = [
     description: 'Initial welcome prompt',
   },
   {
+    key: 'welcome_prompt',
+    filePath: 'public/audio/welcome_prompt.mp3',
+    teluguText: 'నమస్కారం, నేను బుజ్జిని. ఫోన్ చేయాలా, మెసేజ్ చదవాలా?',
+    description: 'Spoken on first tap anywhere on screen before auto-listening',
+  },
+  {
+    key: 'anything_else',
+    filePath: 'public/audio/anything_else.mp3',
+    teluguText: 'ఇంకేమైనా కావాలా?',
+    description: 'Asked after every completed action before listening again',
+  },
+  {
+    key: 'tap_again_if_needed',
+    filePath: 'public/audio/tap_again_if_needed.mp3',
+    teluguText: 'అవసరమైతే మళ్ళీ నొక్కండి',
+    description: 'Spoken when returning to idle after two silent rounds',
+  },
+  {
     key: 'ask_who_to_call',
     filePath: 'public/audio/ask_who_to_call.mp3',
     teluguText: 'ఎవరికి ఫోన్ చేయాలి?',
@@ -95,6 +113,30 @@ export const PHRASE_CATALOG: PhraseCatalogEntry[] = [
     teluguText: 'దయచేసి చదవడానికి ముందు మెసేజ్ టెక్స్ట్ రాయండి లేదా పేస్ట్ చేయండి.',
     description: 'Spoken when user tries to read an empty custom message',
   },
+  {
+    key: 'ask_read_next',
+    filePath: 'public/audio/ask_read_next.mp3',
+    teluguText: 'తర్వాతది చదవనా?',
+    description: 'Asked automatically after reading a message when more messages remain',
+  },
+  {
+    key: 'no_more_messages',
+    filePath: 'public/audio/no_more_messages.mp3',
+    teluguText: 'ఇంక మెసేజ్లు లేవు',
+    description: 'Spoken when reaching the end of the message list',
+  },
+  {
+    key: 'first_message_reached',
+    filePath: 'public/audio/first_message_reached.mp3',
+    teluguText: 'ఇదే మొదటి మెసేజ్. ముందువి ఏవీ లేవు.',
+    description: 'Spoken when user asks for previous message at the first message',
+  },
+  {
+    key: 'stopped_reading',
+    filePath: 'public/audio/stopped_reading.mp3',
+    teluguText: 'సరే, చదవడం ఆపేశాను.',
+    description: 'Spoken when user declines reading the next message',
+  },
   // Contact-specific confirmation phrases
   {
     key: 'confirm_call_contact-amma',
@@ -148,6 +190,9 @@ export const PHRASE_CATALOG: PhraseCatalogEntry[] = [
 
 export const PHRASE_KEYS = {
   GREETING_INTRO: 'greeting_intro',
+  WELCOME_PROMPT: 'welcome_prompt',
+  ANYTHING_ELSE: 'anything_else',
+  TAP_AGAIN_IF_NEEDED: 'tap_again_if_needed',
   ASK_WHO_TO_CALL: 'ask_who_to_call',
   ASK_YES_OR_NO: 'ask_yes_or_no',
   ASK_FIRST_OR_SECOND: 'ask_first_or_second',
@@ -161,6 +206,10 @@ export const PHRASE_KEYS = {
   EMPTY_TRANSCRIPT: 'empty_transcript',
   NO_MESSAGES: 'no_messages',
   EMPTY_MESSAGE_CONTENT: 'empty_message_content',
+  ASK_READ_NEXT: 'ask_read_next',
+  NO_MORE_MESSAGES: 'no_more_messages',
+  FIRST_MESSAGE_REACHED: 'first_message_reached',
+  STOPPED_READING: 'stopped_reading',
   confirmCallForContact: (contactId: string) => `confirm_call_${contactId}`,
 } as const;
 

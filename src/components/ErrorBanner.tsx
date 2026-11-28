@@ -53,6 +53,7 @@ export function ErrorBanner({ feedback, onDismiss, onRetryVoice }: ErrorBannerPr
               <button
                 type="button"
                 onClick={onRetryVoice}
+                aria-label="మళ్ళీ ప్రయత్నించండి, వాయిస్ మైక్ ప్రారంభించండి (Retry voice command)"
                 className="min-h-[48px] px-4 py-2 rounded-xl bg-slate-900 text-white text-base font-semibold inline-flex items-center gap-2 hover:bg-slate-800 active:scale-[0.98] transition-transform cursor-pointer whitespace-nowrap shrink-0"
               >
                 <RotateCcw className="w-4 h-4" aria-hidden="true" />
@@ -62,6 +63,7 @@ export function ErrorBanner({ feedback, onDismiss, onRetryVoice }: ErrorBannerPr
             <button
               type="button"
               onClick={onDismiss}
+              aria-label="సందేశం మూసివేయండి (Dismiss alert)"
               className="min-h-[48px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-900 text-base font-semibold inline-flex items-center gap-2 hover:bg-slate-100 cursor-pointer whitespace-nowrap shrink-0"
             >
               <X className="w-4 h-4" aria-hidden="true" />

@@ -345,7 +345,7 @@ function speakViaSynthesis(
         finishOnce(true);
       };
 
-      const maxWaitMs = Math.max(5000, Math.min(20000, spokenPayload.length * 180));
+      const maxWaitMs = Math.max(6000, Math.min(45000, spokenPayload.length * 220));
       watchdogTimer = window.setTimeout(() => {
         if (!started && isSpeechSynthesisSupported()) {
           try {

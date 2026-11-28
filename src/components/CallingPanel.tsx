@@ -57,7 +57,10 @@ export function CallingPanel({
 
       {/* Listening for Contact Name */}
       {callState.status === 'awaiting_contact_name' && (
-        <div className="rounded-2xl border-2 border-blue-600 bg-blue-50 p-5 space-y-3">
+        <div
+          aria-live="polite"
+          className="rounded-2xl border-2 border-blue-600 bg-blue-50 p-5 space-y-3"
+        >
           <p className="text-xl sm:text-2xl font-bold text-slate-950">
             ఎవరికి ఫోన్ చేయాలి?
           </p>
@@ -65,7 +68,11 @@ export function CallingPanel({
             Who would you like to call? Say a name (e.g., “అమ్మ”, “రవి”, “Nanna”) or tap a contact below.
           </p>
           {isListeningForAnswer && (
-            <div className="rounded-xl bg-blue-900 text-white px-4 py-3 flex items-center gap-2.5">
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-xl bg-blue-900 text-white px-4 py-3 flex items-center gap-2.5"
+            >
               <Mic className="w-5 h-5 shrink-0" aria-hidden="true" />
               <span className="text-base font-bold">
                 పేరు చెప్పండి... వింటున్నాను (Listening for name)
@@ -79,7 +86,10 @@ export function CallingPanel({
       {callState.status === 'confirm_single' &&
         callState.selectedContact &&
         callState.selectedPhone && (
-          <div className="rounded-2xl border-2 border-blue-600 bg-blue-50 p-5 space-y-4">
+          <div
+            aria-live="polite"
+            className="rounded-2xl border-2 border-blue-600 bg-blue-50 p-5 space-y-4"
+          >
             <div className="flex items-start gap-3">
               <UserCheck className="w-7 h-7 text-blue-800 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-1">
@@ -96,7 +106,11 @@ export function CallingPanel({
             </div>
 
             {isListeningForAnswer && (
-              <div className="rounded-xl bg-blue-900 text-white px-4 py-3 flex items-center gap-2.5">
+              <div
+                role="status"
+                aria-live="polite"
+                className="rounded-xl bg-blue-900 text-white px-4 py-3 flex items-center gap-2.5"
+              >
                 <Mic className="w-5 h-5 shrink-0" aria-hidden="true" />
                 <span className="text-base font-bold">
                   {(callState.retryCount ?? 0) > 0
@@ -110,6 +124,7 @@ export function CallingPanel({
               <a
                 href={sanitizeTelHref(callState.selectedPhone.number)}
                 onClick={onConfirmCall}
+                aria-label={`అవును, ${callState.selectedContact.teluguName} గారికి ఫోన్ చేయండి (Yes, call ${callState.selectedContact.name})`}
                 className="min-h-[60px] px-5 py-3 rounded-xl bg-emerald-700 text-white text-xl font-bold inline-flex items-center justify-center gap-2 hover:bg-emerald-800 active:scale-[0.98] transition-transform"
               >
                 <Check className="w-6 h-6" aria-hidden="true" />
@@ -119,6 +134,7 @@ export function CallingPanel({
               <button
                 type="button"
                 onClick={onCancelCall}
+                aria-label="వద్దు, ఫోన్ చేయొద్దు (No, cancel call)"
                 className="min-h-[60px] px-5 py-3 rounded-xl bg-red-700 text-white text-xl font-bold inline-flex items-center justify-center gap-2 hover:bg-red-800 active:scale-[0.98] transition-transform cursor-pointer"
               >
                 <X className="w-6 h-6" aria-hidden="true" />
@@ -130,7 +146,10 @@ export function CallingPanel({
 
       {/* Duplicate Contact Disambiguation */}
       {callState.status === 'disambiguate_contact' && callState.duplicateMatches && (
-        <div className="rounded-2xl border-2 border-amber-500 bg-amber-50 p-5 space-y-4">
+        <div
+          aria-live="polite"
+          className="rounded-2xl border-2 border-amber-500 bg-amber-50 p-5 space-y-4"
+        >
           <div className="flex items-start gap-3">
             <Users className="w-7 h-7 text-amber-900 shrink-0 mt-0.5" aria-hidden="true" />
             <div>
@@ -177,6 +196,7 @@ export function CallingPanel({
           <button
             type="button"
             onClick={onCancelCall}
+            aria-label="వద్దు, ఫోన్ రద్దు చేయండి (Cancel call selection)"
             className="min-h-[48px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-900 text-base font-semibold hover:bg-slate-100 cursor-pointer"
           >
             వద్దు · Cancel
@@ -186,7 +206,10 @@ export function CallingPanel({
 
       {/* Multiple Phone Numbers Selection */}
       {callState.status === 'choose_number' && callState.selectedContact && (
-        <div className="rounded-2xl border-2 border-blue-600 bg-blue-50 p-5 space-y-4">
+        <div
+          aria-live="polite"
+          className="rounded-2xl border-2 border-blue-600 bg-blue-50 p-5 space-y-4"
+        >
           <div>
             <p className="text-xl font-bold text-slate-950">
               {callState.selectedContact.teluguName} గారి ఏ నంబర్? మొదటిది లేదా రెండోది?
@@ -197,7 +220,11 @@ export function CallingPanel({
           </div>
 
           {isListeningForAnswer && (
-            <div className="rounded-xl bg-blue-900 text-white px-4 py-3 flex items-center gap-2.5">
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-xl bg-blue-900 text-white px-4 py-3 flex items-center gap-2.5"
+            >
               <Mic className="w-5 h-5 shrink-0" aria-hidden="true" />
               <span className="text-base font-bold">
                 మొదటిది లేదా రెండోది? వింటున్నాను...
@@ -211,6 +238,7 @@ export function CallingPanel({
                 key={phone.id}
                 type="button"
                 onClick={() => onSelectPhone(callState.selectedContact!, phone)}
+                aria-label={`${idx + 1}. ${phone.labelTe} (${phone.labelEn}), ${phone.number}`}
                 className="w-full min-h-[64px] p-4 rounded-xl border border-blue-300 bg-white text-left flex items-center justify-between gap-3 hover:border-blue-700 cursor-pointer"
               >
                 <div>
@@ -230,6 +258,7 @@ export function CallingPanel({
           <button
             type="button"
             onClick={onCancelCall}
+            aria-label="వద్దు, ఫోన్ రద్దు చేయండి (Cancel phone selection)"
             className="min-h-[48px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-900 text-base font-semibold hover:bg-slate-100 cursor-pointer"
           >
             వద్దు · Cancel
@@ -241,7 +270,11 @@ export function CallingPanel({
       {callState.status === 'ready_to_dial' &&
         callState.selectedContact &&
         callState.selectedPhone && (
-          <div className="rounded-2xl border-2 border-emerald-700 bg-emerald-50 p-5 space-y-4">
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-2xl border-2 border-emerald-700 bg-emerald-50 p-5 space-y-4"
+          >
             <div className="space-y-1">
               <p className="text-xl font-bold text-emerald-950">
                 సరే, ఫోన్ చేస్తున్నాను · {callState.selectedContact.teluguName}
@@ -257,6 +290,7 @@ export function CallingPanel({
             <div className="flex flex-wrap gap-3">
               <a
                 href={sanitizeTelHref(callState.selectedPhone.number)}
+                aria-label={`${callState.selectedContact.teluguName} కోసం ఫోన్ డయలర్ తెరవండి (Open phone dialer for ${callState.selectedContact.name})`}
                 className="min-h-[56px] px-6 py-3 rounded-xl bg-emerald-700 text-white text-lg font-bold inline-flex items-center justify-center gap-2.5 hover:bg-emerald-800"
               >
                 <PhoneCall className="w-6 h-6" aria-hidden="true" />
@@ -266,6 +300,7 @@ export function CallingPanel({
               <button
                 type="button"
                 onClick={onResetCallFlow}
+                aria-label="పూర్తయింది, వేరే కాంటాక్ట్ ఎంచుకోండి (Done, return to contact list)"
                 className="min-h-[56px] px-5 py-3 rounded-xl border border-slate-300 bg-white text-slate-900 text-base font-semibold hover:bg-slate-100 cursor-pointer"
               >
                 వేరే కాంటాక్ట్ · Done
@@ -297,6 +332,7 @@ export function CallingPanel({
           <button
             type="button"
             onClick={onResetCallFlow}
+            aria-label="సమాచారం క్లియర్ చేయండి (Clear notice)"
             className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900 hover:bg-slate-100 cursor-pointer"
           >
             సరే · Clear
@@ -315,7 +351,7 @@ export function CallingPanel({
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="పేరు లేదా బంధుత్వం వెతకండి (ఉదా: అమ్మ, Nanna, Doctor)"
-          aria-label="Search demo contacts"
+          aria-label="నమూనా కాంటాక్టులు వెతకండి (Search demo contacts)"
           className="w-full min-h-[48px] pl-11 pr-4 py-2 rounded-xl border border-slate-300 bg-white text-base text-slate-950 placeholder:text-slate-400"
         />
       </div>
@@ -346,6 +382,7 @@ export function CallingPanel({
                 key={contact.id}
                 type="button"
                 onClick={() => onSelectContact(contact)}
+                aria-label={`${contact.relationshipTe} ${contact.teluguName}, ${contact.name}, ${phoneSummary} కు ఫోన్ చేయడానికి ఎంచుకోండి`}
                 className="w-full min-h-[64px] px-4 py-3.5 bg-white hover:bg-blue-50/60 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer"
               >
                 <div className="min-w-0">

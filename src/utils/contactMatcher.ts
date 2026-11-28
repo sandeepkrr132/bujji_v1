@@ -8,6 +8,7 @@ export type ContactMatchResult =
 function normalizeToken(value: string): string {
   return value
     .toLowerCase()
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
     .replace(/[.,!?;:'"“”‘’()\-–—।॥]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();

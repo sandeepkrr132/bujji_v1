@@ -111,7 +111,9 @@ docker compose down
    - `"Call Suresh"` → Demonstrates **duplicate contact** disambiguation (`Dr. Suresh` vs `Suresh Neighbor`).
    - `"Call Gopal"` → Demonstrates **missing phone number** error handling in Telugu.
    - `"Call Raju"` → Demonstrates **unknown contact** handling in Telugu.
-   - `"బుజ్జి, మెసేజ్ చదువు"` or `"Read my latest message"` → Opens Message Reader and reads the message aloud.
+   - `"బుజ్జి, మెసేజ్ ఉందా"` or `"Any messages"` → Speaks the total message count and sender names.
+   - `"బుజ్జి, మెసేజ్ చదువు"` or `"Read my latest message"` → Opens the Message Inbox, reads the current message aloud, and asks `"తర్వాతది చదవనా?"` (`yes` reads next, `no` stops).
+   - `"తర్వాతది"` / `"Next"`, `"ముందుది"` / `"Previous"`, `"మళ్ళీ"` / `"Repeat"`, `"అన్నీ చదువు"` / `"Read all"`, `"అమ్మ మెసేజ్ చదువు"` → Navigate, repeat, read all, or read from a specific sender.
    - `"ఆపు"` / `"Stop"` → Immediately stops listening or speaking.
 
 3. **Testing user-provided / shared messages**:
@@ -125,7 +127,7 @@ docker compose down
 
 ### Features Using Demonstration Data (Fictional)
 - **Contacts (`src/data/demoData.ts`)**: `Amma (Lakshmi)`, `Nanna (Venkateswara Rao)`, `Wife (Padma)`, `Brother (Ravi)`, `Dr. Suresh`, `Suresh Neighbor`, `Sita`, `Ramesh`, and `Gopal` are local sample entries. No real phonebook contacts are read or collected.
-- **Sample Messages (`src/data/demoData.ts`)**: The three preloaded messages are demonstration samples only. Bujji does **not** access your real SMS inbox.
+- **Sample Messages (`src/data/demoData.ts`)**: The five preloaded messages (including a long doctor-advice message and an empty-body edge case) are demonstration samples only. Bujji does **not** access your real SMS inbox.
 - **User-Provided Messages**: Pasted or URL-shared messages stay strictly inside browser memory and are never uploaded to any external server.
 
 ---
@@ -141,6 +143,9 @@ Place generated `.mp3` files inside `public/audio/` using these exact filenames:
 | Phrase Key | File Path | Telugu Text |
 | :--- | :--- | :--- |
 | `greeting_intro` | `public/audio/greeting_intro.mp3` | నమస్కారం! మీరు "అమ్మకి ఫోన్ చేయి" లేదా "మెసేజ్ చదువు" అని చెప్పవచ్చు. |
+| `welcome_prompt` | `public/audio/welcome_prompt.mp3` | నమస్కారం, నేను బుజ్జిని. ఫోన్ చేయాలా, మెసేజ్ చదవాలా? |
+| `anything_else` | `public/audio/anything_else.mp3` | ఇంకేమైనా కావాలా? |
+| `tap_again_if_needed` | `public/audio/tap_again_if_needed.mp3` | అవసరమైతే మళ్ళీ నొక్కండి |
 | `ask_who_to_call` | `public/audio/ask_who_to_call.mp3` | ఎవరికి ఫోన్ చేయాలి? |
 | `ask_yes_or_no` | `public/audio/ask_yes_or_no.mp3` | అవునా, వద్దా? |
 | `ask_first_or_second` | `public/audio/ask_first_or_second.mp3` | మొదటిది లేదా రెండోది? |
@@ -154,6 +159,10 @@ Place generated `.mp3` files inside `public/audio/` using these exact filenames:
 | `empty_transcript` | `public/audio/empty_transcript.mp3` | మీ మాట సరిగ్గా వినిపించలేదు. దయచేసి మైక్ నొక్కి మళ్ళీ చెప్పండి. |
 | `no_messages` | `public/audio/no_messages.mp3` | చదవడానికి మెసేజ్‌లు ఏవీ లేవు. దయచేసి మీ మెసేజ్‌ను ఇక్కడ పేస్ట్ చేయండి. |
 | `empty_message_content` | `public/audio/empty_message_content.mp3` | దయచేసి చదవడానికి ముందు మెసేజ్ టెక్స్ట్ రాయండి లేదా పేస్ట్ చేయండి. |
+| `ask_read_next` | `public/audio/ask_read_next.mp3` | తర్వాతది చదవనా? |
+| `no_more_messages` | `public/audio/no_more_messages.mp3` | ఇంక మెసేజ్లు లేవు |
+| `first_message_reached` | `public/audio/first_message_reached.mp3` | ఇదే మొదటి మెసేజ్. ముందువి ఏవీ లేవు. |
+| `stopped_reading` | `public/audio/stopped_reading.mp3` | సరే, చదవడం ఆపేశాను. |
 | `confirm_call_contact-amma` | `public/audio/confirm_call_contact-amma.mp3` | అమ్మ, లక్ష్మి గారికి ఫోన్ చేయాలా? |
 | `confirm_call_contact-nanna` | `public/audio/confirm_call_contact-nanna.mp3` | నాన్న, వెంకటేశ్వర రావు గారికి ఫోన్ చేయాలా? |
 | `confirm_call_contact-wife` | `public/audio/confirm_call_contact-wife.mp3` | భార్య, పద్మ గారికి ఫోన్ చేయాలా? |

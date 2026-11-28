@@ -23,8 +23,10 @@ export type MessageSource = 'demo' | 'user';
 
 export interface VoiceMessage {
   id: string;
+  contactId?: string;
   senderEn: string;
   senderTe: string;
+  shortSenderTe?: string;
   receivedLabel: string;
   content: string;
   source: MessageSource;
@@ -54,9 +56,20 @@ export interface CallFlowState {
   fallbackReason?: 'mic_blocked' | 'tel_blocked' | null;
 }
 
+export interface MessagePromptState {
+  awaitingNextConfirmation: boolean;
+  retryCount: number;
+  requiresBigButtonFallback: boolean;
+}
+
 export type VoiceCommandIntent =
   | { type: 'call'; query: string }
+  | { type: 'check_messages' }
   | { type: 'read_message' }
+  | { type: 'read_all_messages' }
+  | { type: 'next_message' }
+  | { type: 'previous_message' }
+  | { type: 'read_sender_message'; senderQuery: string }
   | { type: 'confirm' }
   | { type: 'cancel' }
   | { type: 'stop' }
@@ -105,6 +118,8 @@ export type ListeningState = 'idle' | 'listening' | 'processing';
 
 export type ListeningPurpose =
   | 'command'
+  | 'follow_up_command'
   | 'confirm_yes_no'
   | 'choose_option'
-  | 'ask_contact_name';
+  | 'ask_contact_name'
+  | 'confirm_next_message';

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { BigConfirmationOverlay } from './components/BigConfirmationOverlay';
 import { CallingPanel } from './components/CallingPanel';
 import { ErrorBanner } from './components/ErrorBanner';
@@ -13,17 +13,21 @@ import type {
   Contact,
   ListeningPurpose,
   ListeningState,
+  MessagePromptState,
   PhoneNumberOption,
   SpeechCapabilities,
   VoiceCommandIntent,
   VoiceMessage,
 } from './types/bujji';
 import {
+  isNothingElseResponse,
+  normalizeSpeechText,
   parseOrdinalOrCancelResponse,
   parseVoiceCommand,
   parseYesNoResponse,
 } from './utils/commandParser';
 import {
+  levenshteinDistance,
   matchContacts,
   sanitizeTelHref,
   type ContactMatchResult,
@@ -45,18 +49,23 @@ import {
 } from './utils/speechSynthesis';
 
 const INITIAL_RESPONSE_TE =
-  'నమస్కారం! మీరు "అమ్మకి ఫోన్ చేయి" లేదా "మెసేజ్ చదువు" అని చెప్పవచ్చు.';
+  'ప్రారంభించడానికి స్క్రీన్ మీద ఎక్కడైనా నొక్కండి.';
 const INITIAL_RESPONSE_EN =
-  'Hello! You can say "Call Amma" or "Read my latest message", or tap a button below.';
+  'Tap anywhere on the screen to start — Bujji will greet you and listen automatically.';
+
+const EMPTY_MESSAGE_PROMPT: MessagePromptState = {
+  awaitingNextConfirmation: false,
+  retryCount: 0,
+  requiresBigButtonFallback: false,
+};
 
 export default function App() {
   const [contacts] = useState<Contact[]>(DEMO_CONTACTS);
   const [messages, setMessages] = useState<VoiceMessage[]>(DEMO_MESSAGES);
-  const [selectedMessageId, setSelectedMessageId] = useState<string>(
-    DEMO_MESSAGES[0]?.id ?? '',
-  );
+  const [currentMessageIndex, setCurrentMessageIndex] = useState<number>(0);
 
-  const [activePanel, setActivePanel] = useState<ActivePanel>('calling');
+  const [hasStarted, setHasStarted] = useState<boolean>(false);
+  const [activePanel, setActivePanel] = useState<ActivePanel | null>(null);
   const [listeningState, setListeningState] = useState<ListeningState>('idle');
   const [listeningPurpose, setListeningPurpose] = useState<ListeningPurpose>('command');
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
@@ -68,6 +77,8 @@ export default function App() {
   const [feedback, setFeedback] = useState<AppFeedback | null>(null);
 
   const [callState, setCallState] = useState<CallFlowState>({ status: 'idle' });
+  const [messagePrompt, setMessagePrompt] =
+    useState<MessagePromptState>(EMPTY_MESSAGE_PROMPT);
 
   const [capabilities, setCapabilities] = useState<SpeechCapabilities>(() => ({
     recognitionSupported: isSpeechRecognitionSupported(),
@@ -79,14 +90,51 @@ export default function App() {
   const recognitionRef = useRef<VoiceRecognitionSession | null>(null);
   const dialerAnchorRef = useRef<HTMLAnchorElement | null>(null);
   const lastSpokenTextRef = useRef<string>(INITIAL_RESPONSE_TE);
-  const lastSpokenPhraseKeyRef = useRef<string | undefined>(PHRASE_KEYS.GREETING_INTRO);
+  const lastSpokenPhraseKeyRef = useRef<string | undefined>(PHRASE_KEYS.WELCOME_PROMPT);
+  const hasStartedRef = useRef<boolean>(false);
+  const followUpSilentRoundsRef = useRef<number>(0);
   const callStateRef = useRef<CallFlowState>({ status: 'idle' });
+  const messagePromptRef = useRef<MessagePromptState>(EMPTY_MESSAGE_PROMPT);
+  const messagesRef = useRef<VoiceMessage[]>(DEMO_MESSAGES);
+  const currentMessageIndexRef = useRef<number>(0);
+  const activePanelRef = useRef<ActivePanel | null>(null);
   const flowSessionIdRef = useRef<number>(0);
   const telCheckTimerRef = useRef<number | null>(null);
+
+  const markStarted = useCallback(() => {
+    if (!hasStartedRef.current) {
+      hasStartedRef.current = true;
+      setHasStarted(true);
+    }
+    unlockSpeechSynthesis();
+  }, []);
+
+  const updateActivePanel = useCallback((panel: ActivePanel | null) => {
+    activePanelRef.current = panel;
+    setActivePanel(panel);
+  }, []);
 
   const updateCallState = useCallback((next: CallFlowState) => {
     callStateRef.current = next;
     setCallState(next);
+  }, []);
+
+  const updateMessagePrompt = useCallback((next: MessagePromptState) => {
+    messagePromptRef.current = next;
+    setMessagePrompt(next);
+  }, []);
+
+  const updateCurrentMessageIndex = useCallback((idx: number) => {
+    currentMessageIndexRef.current = idx;
+    setCurrentMessageIndex(idx);
+  }, []);
+
+  const updateMessages = useCallback((updater: (prev: VoiceMessage[]) => VoiceMessage[]) => {
+    setMessages((prev) => {
+      const next = updater(prev);
+      messagesRef.current = next;
+      return next;
+    });
   }, []);
 
   const clearTelCheckTimer = useCallback(() => {
@@ -127,17 +175,18 @@ export default function App() {
         id: `msg-shared-${Date.now()}`,
         senderEn: sharedSender || 'Shared Message',
         senderTe: sharedSender || 'షేర్ చేసిన మెసేజ్',
+        shortSenderTe: sharedSender || 'మీరు',
         receivedLabel: 'మీరు షేర్ చేసిన మెసేజ్ · Shared Text',
         content: sharedText,
         source: 'user',
       };
-      setMessages((prev) => [sharedMessage, ...prev]);
-      setSelectedMessageId(sharedMessage.id);
-      setActivePanel('messages');
+      updateMessages((prev) => [sharedMessage, ...prev]);
+      updateCurrentMessageIndex(0);
+      updateActivePanel('messages');
       setResponseTe('మీరు షేర్ చేసిన మెసేజ్ తెరిచాను. వినడానికి "చదువు" నొక్కండి.');
       setResponseEn('Opened your shared message. Tap Read to hear it aloud.');
     }
-  }, []);
+  }, [updateActivePanel, updateCurrentMessageIndex, updateMessages]);
 
   useEffect(() => {
     return () => {
@@ -202,6 +251,117 @@ export default function App() {
     [],
   );
 
+  const goIdleWithTapAgainNotice = useCallback(
+    (expectedSessionId: number) => {
+      if (expectedSessionId !== flowSessionIdRef.current) return;
+      recognitionRef.current?.abort();
+      followUpSilentRoundsRef.current = 0;
+      setListeningState('idle');
+      setListeningPurpose('command');
+      speakResponse('అవసరమైతే మళ్ళీ నొక్కండి', 'Tap again if you need anything.', {
+        phraseKey: PHRASE_KEYS.TAP_AGAIN_IF_NEEDED,
+        sessionId: expectedSessionId,
+      });
+    },
+    [speakResponse],
+  );
+
+  const beginFollowUpListen = useCallback(
+    (expectedSessionId: number, currentSilentRounds: number) => {
+      if (expectedSessionId !== flowSessionIdRef.current) return;
+      if (!isSpeechRecognitionSupported()) return;
+
+      followUpSilentRoundsRef.current = currentSilentRounds;
+      recognitionRef.current?.abort();
+      setListeningPurpose('follow_up_command');
+      setListeningState('listening');
+
+      const session = startVoiceRecognition({
+        locale,
+        onStart: () => {
+          if (expectedSessionId === flowSessionIdRef.current) {
+            setListeningState('listening');
+          }
+        },
+        onInterim: (interim) => {
+          if (expectedSessionId === flowSessionIdRef.current) {
+            setTranscript(interim);
+          }
+        },
+        onFinal: (finalText, alternatives) => {
+          if (expectedSessionId !== flowSessionIdRef.current) return;
+          setListeningState('idle');
+          setListeningPurpose('command');
+
+          const candidates = alternatives.length > 0 ? alternatives : [finalText];
+          if (candidates.some(isNothingElseResponse)) {
+            setTranscript(candidates[0] ?? finalText);
+            goIdleWithTapAgainNotice(expectedSessionId);
+            return;
+          }
+
+          followUpSilentRoundsRef.current = 0;
+          processCommandAlternativesRef.current(candidates);
+        },
+        onError: (errorCode, detail) => {
+          if (expectedSessionId !== flowSessionIdRef.current) return;
+          setListeningState('idle');
+          setListeningPurpose('command');
+
+          if (errorCode === 'MIC_PERMISSION_DENIED' || errorCode === 'SPEECH_RECOGNITION_UNAVAILABLE') {
+            setFeedback(createAppFeedback(errorCode, detail));
+            return;
+          }
+
+          const nextSilentRounds = currentSilentRounds + 1;
+          if (nextSilentRounds < 2) {
+            followUpSilentRoundsRef.current = nextSilentRounds;
+            speakResponse('ఇంకేమైనా కావాలా?', 'Is there anything else you need?', {
+              phraseKey: PHRASE_KEYS.ANYTHING_ELSE,
+              sessionId: expectedSessionId,
+              onSpeechFinished: () => {
+                beginFollowUpListen(expectedSessionId, nextSilentRounds);
+              },
+            });
+          } else {
+            goIdleWithTapAgainNotice(expectedSessionId);
+          }
+        },
+        onEnd: () => {
+          if (expectedSessionId === flowSessionIdRef.current) {
+            setListeningState('idle');
+          }
+        },
+      });
+
+      if (!session) {
+        setListeningState('idle');
+        setListeningPurpose('command');
+        return;
+      }
+
+      recognitionRef.current = session;
+    },
+    [goIdleWithTapAgainNotice, locale, speakResponse],
+  );
+
+  const askAnythingElseAndListen = useCallback(
+    (expectedSessionId: number) => {
+      if (expectedSessionId !== flowSessionIdRef.current) return;
+      if (!isSpeechRecognitionSupported()) return;
+
+      followUpSilentRoundsRef.current = 0;
+      speakResponse('ఇంకేమైనా కావాలా?', 'Is there anything else you need?', {
+        phraseKey: PHRASE_KEYS.ANYTHING_ELSE,
+        sessionId: expectedSessionId,
+        onSpeechFinished: () => {
+          beginFollowUpListen(expectedSessionId, 0);
+        },
+      });
+    },
+    [beginFollowUpListen, speakResponse],
+  );
+
   const activateBigButtonFallback = useCallback(
     (baseState: CallFlowState, reason: 'mic_blocked' | 'tel_blocked') => {
       flowSessionIdRef.current += 1;
@@ -225,6 +385,26 @@ export default function App() {
     [speakResponse, updateCallState],
   );
 
+  const activateNextMessageBigButtonFallback = useCallback(() => {
+    flowSessionIdRef.current += 1;
+    const sessionId = flowSessionIdRef.current;
+    recognitionRef.current?.abort();
+    setListeningState('idle');
+    setListeningPurpose('command');
+
+    updateMessagePrompt({
+      awaitingNextConfirmation: true,
+      retryCount: messagePromptRef.current.retryCount,
+      requiresBigButtonFallback: true,
+    });
+
+    speakResponse(
+      'స్క్రీన్ మీద పెద్ద బటన్ నొక్కండి',
+      'Tap the large button on the screen.',
+      { phraseKey: PHRASE_KEYS.TAP_BIG_BUTTON, sessionId },
+    );
+  }, [speakResponse, updateMessagePrompt]);
+
   const cancelCallWithVoice = useCallback(
     (
       reasonTe = 'సరే, ఫోన్ చేయలేదు',
@@ -244,9 +424,40 @@ export default function App() {
         fallbackReason: null,
       });
       setFeedback(createAppFeedback('CALL_CANCELLED'));
-      speakResponse(reasonTe, reasonEn, { phraseKey, sessionId });
+      speakResponse(reasonTe, reasonEn, {
+        phraseKey,
+        sessionId,
+        onSpeechFinished: () => {
+          askAnythingElseAndListen(sessionId);
+        },
+      });
     },
-    [clearTelCheckTimer, speakResponse, updateCallState],
+    [askAnythingElseAndListen, clearTelCheckTimer, speakResponse, updateCallState],
+  );
+
+  const stopReadingWithVoice = useCallback(
+    (
+      reasonTe = 'సరే, చదవడం ఆపేశాను.',
+      reasonEn = 'Okay, stopped reading.',
+      phraseKey: string = PHRASE_KEYS.STOPPED_READING,
+    ) => {
+      flowSessionIdRef.current += 1;
+      const sessionId = flowSessionIdRef.current;
+      recognitionRef.current?.abort();
+      stopSpeaking();
+      setIsSpeaking(false);
+      setListeningState('idle');
+      setListeningPurpose('command');
+      updateMessagePrompt(EMPTY_MESSAGE_PROMPT);
+      speakResponse(reasonTe, reasonEn, {
+        phraseKey,
+        sessionId,
+        onSpeechFinished: () => {
+          askAnythingElseAndListen(sessionId);
+        },
+      });
+    },
+    [askAnythingElseAndListen, speakResponse, updateMessagePrompt],
   );
 
   const executeConfirmedCall = useCallback(
@@ -258,6 +469,7 @@ export default function App() {
       setListeningState('idle');
       setListeningPurpose('command');
       setFeedback(null);
+      updateActivePanel('calling');
 
       const readyState: CallFlowState = {
         status: 'ready_to_dial',
@@ -301,7 +513,13 @@ export default function App() {
         }, 900);
       }
     },
-    [activateBigButtonFallback, clearTelCheckTimer, speakResponse, updateCallState],
+    [
+      activateBigButtonFallback,
+      clearTelCheckTimer,
+      speakResponse,
+      updateActivePanel,
+      updateCallState,
+    ],
   );
 
   const findBestContactMatchFromAlternatives = useCallback(
@@ -337,7 +555,11 @@ export default function App() {
 
   const beginAutoListen = useCallback(
     (
-      purpose: 'confirm_yes_no' | 'choose_option' | 'ask_contact_name',
+      purpose:
+        | 'confirm_yes_no'
+        | 'choose_option'
+        | 'ask_contact_name'
+        | 'confirm_next_message',
       expectedSessionId: number,
     ) => {
       if (expectedSessionId !== flowSessionIdRef.current) return;
@@ -353,6 +575,8 @@ export default function App() {
             phraseKey: PHRASE_KEYS.UNKNOWN_CONTACT,
             sessionId: expectedSessionId,
           });
+        } else if (purpose === 'confirm_next_message') {
+          activateNextMessageBigButtonFallback();
         } else {
           activateBigButtonFallback(currentCall, 'mic_blocked');
         }
@@ -374,7 +598,35 @@ export default function App() {
           speakResponse(unknownErr.teluguMessage, unknownErr.englishMessage, {
             phraseKey: PHRASE_KEYS.UNKNOWN_CONTACT,
             sessionId: expectedSessionId,
+            onSpeechFinished: () => {
+              askAnythingElseAndListen(expectedSessionId);
+            },
           });
+          return;
+        }
+
+        if (purpose === 'confirm_next_message') {
+          const msgRetries = messagePromptRef.current.retryCount;
+          if (msgRetries === 0) {
+            updateMessagePrompt({
+              awaitingNextConfirmation: true,
+              retryCount: 1,
+              requiresBigButtonFallback: false,
+            });
+            speakResponse('అవునా, వద్దా?', 'Yes or no?', {
+              phraseKey: PHRASE_KEYS.ASK_YES_OR_NO,
+              sessionId: expectedSessionId,
+              onSpeechFinished: () => {
+                beginAutoListen('confirm_next_message', expectedSessionId);
+              },
+            });
+          } else {
+            stopReadingWithVoice(
+              'స్పష్టంగా వినిపించలేదు. సరే, చదవడం ఆపేశాను.',
+              'Could not hear clearly. Stopped reading.',
+              PHRASE_KEYS.STOPPED_READING,
+            );
+          }
           return;
         }
 
@@ -432,8 +684,26 @@ export default function App() {
 
           const latestCall = callStateRef.current;
 
+          if (purpose === 'confirm_next_message') {
+            for (const alt of candidates) {
+              const answer = parseYesNoResponse(alt);
+              if (answer === 'yes') {
+                setTranscript(alt);
+                const nextIdx = currentMessageIndexRef.current + 1;
+                readMessageAtIndex(nextIdx, 'single');
+                return;
+              }
+              if (answer === 'no') {
+                setTranscript(alt);
+                stopReadingWithVoice();
+                return;
+              }
+            }
+            handleUnclearOrSilent();
+            return;
+          }
+
           if (purpose === 'ask_contact_name') {
-            // Check if user cancelled instead of naming a contact
             for (const alt of candidates) {
               if (parseYesNoResponse(alt) === 'no') {
                 cancelCallWithVoice();
@@ -457,6 +727,9 @@ export default function App() {
             speakResponse(unknownErr.teluguMessage, unknownErr.englishMessage, {
               phraseKey: PHRASE_KEYS.UNKNOWN_CONTACT,
               sessionId: expectedSessionId,
+              onSpeechFinished: () => {
+                askAnythingElseAndListen(expectedSessionId);
+              },
             });
             return;
           }
@@ -556,7 +829,15 @@ export default function App() {
             speakResponse(err.teluguMessage, err.englishMessage, {
               phraseKey: PHRASE_KEYS.UNKNOWN_CONTACT,
               sessionId: expectedSessionId,
+              onSpeechFinished: () => {
+                askAnythingElseAndListen(expectedSessionId);
+              },
             });
+            return;
+          }
+
+          if (purpose === 'confirm_next_message') {
+            activateNextMessageBigButtonFallback();
             return;
           }
 
@@ -577,7 +858,12 @@ export default function App() {
           speakResponse(err.teluguMessage, err.englishMessage, {
             phraseKey: PHRASE_KEYS.UNKNOWN_CONTACT,
             sessionId: expectedSessionId,
+            onSpeechFinished: () => {
+              askAnythingElseAndListen(expectedSessionId);
+            },
           });
+        } else if (purpose === 'confirm_next_message') {
+          activateNextMessageBigButtonFallback();
         } else {
           activateBigButtonFallback(currentCall, 'mic_blocked');
         }
@@ -589,12 +875,335 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       activateBigButtonFallback,
+      activateNextMessageBigButtonFallback,
+      askAnythingElseAndListen,
       cancelCallWithVoice,
       executeConfirmedCall,
       findBestContactMatchFromAlternatives,
       locale,
       speakResponse,
+      stopReadingWithVoice,
       updateCallState,
+      updateMessagePrompt,
+    ],
+  );
+
+  const readMessageAtIndex = useCallback(
+    (index: number, mode: 'single' | 'all', existingSessionId?: number) => {
+      const list = messagesRef.current;
+      if (list.length === 0) {
+        flowSessionIdRef.current += 1;
+        const sessionId = flowSessionIdRef.current;
+        updateActivePanel('messages');
+        updateMessagePrompt(EMPTY_MESSAGE_PROMPT);
+        const noMsg = createAppFeedback('NO_MESSAGES');
+        setFeedback(noMsg);
+        speakResponse('ఇంక మెసేజ్లు లేవు', noMsg.englishMessage, {
+          phraseKey: PHRASE_KEYS.NO_MORE_MESSAGES,
+          sessionId,
+          onSpeechFinished: () => {
+            askAnythingElseAndListen(sessionId);
+          },
+        });
+        return;
+      }
+
+      if (index >= list.length) {
+        flowSessionIdRef.current += 1;
+        const sessionId = flowSessionIdRef.current;
+        updateActivePanel('messages');
+        updateMessagePrompt(EMPTY_MESSAGE_PROMPT);
+        speakResponse('ఇంక మెసేజ్లు లేవు', 'No more messages.', {
+          phraseKey: PHRASE_KEYS.NO_MORE_MESSAGES,
+          sessionId,
+          onSpeechFinished: () => {
+            askAnythingElseAndListen(sessionId);
+          },
+        });
+        return;
+      }
+
+      const safeIdx = Math.max(0, index);
+      let sessionId = existingSessionId;
+      if (sessionId === undefined) {
+        flowSessionIdRef.current += 1;
+        sessionId = flowSessionIdRef.current;
+      }
+
+      recognitionRef.current?.abort();
+      updateActivePanel('messages');
+      setFeedback(null);
+      updateMessagePrompt(EMPTY_MESSAGE_PROMPT);
+      updateCurrentMessageIndex(safeIdx);
+
+      const message = list[safeIdx];
+      const hasBody = message.content.trim().length > 0;
+
+      const spokenTe = hasBody
+        ? `${message.senderTe} పంపిన మెసేజ్: ${message.content}`
+        : `${message.senderTe} పంపిన మెసేజ్ ఖాళీగా ఉంది.`;
+
+      const spokenEn = hasBody
+        ? `Message ${safeIdx + 1} of ${list.length} from ${message.senderEn}: "${message.content}"`
+        : `Message ${safeIdx + 1} of ${list.length} from ${message.senderEn} has an empty body.`;
+
+      if (!hasBody) {
+        setFeedback(createAppFeedback('EMPTY_MESSAGE_CONTENT'));
+      }
+
+      const activeSession = sessionId;
+      speakResponse(spokenTe, spokenEn, {
+        ttsText: spokenTe,
+        sessionId: activeSession,
+        onSpeechFinished: () => {
+          if (activeSession !== flowSessionIdRef.current) return;
+          const latestList = messagesRef.current;
+          const hasNext = safeIdx < latestList.length - 1;
+
+          if (!hasNext) {
+            speakResponse('ఇంక మెసేజ్లు లేవు', 'No more messages.', {
+              phraseKey: PHRASE_KEYS.NO_MORE_MESSAGES,
+              sessionId: activeSession,
+              onSpeechFinished: () => {
+                askAnythingElseAndListen(activeSession);
+              },
+            });
+            return;
+          }
+
+          if (mode === 'all') {
+            readMessageAtIndex(safeIdx + 1, 'all', activeSession);
+            return;
+          }
+
+          updateMessagePrompt({
+            awaitingNextConfirmation: true,
+            retryCount: 0,
+            requiresBigButtonFallback: false,
+          });
+          speakResponse('తర్వాతది చదవనా?', 'Should I read the next message?', {
+            phraseKey: PHRASE_KEYS.ASK_READ_NEXT,
+            sessionId: activeSession,
+            onSpeechFinished: () => {
+              beginAutoListen('confirm_next_message', activeSession);
+            },
+          });
+        },
+      });
+    },
+    [
+      askAnythingElseAndListen,
+      beginAutoListen,
+      speakResponse,
+      updateActivePanel,
+      updateCurrentMessageIndex,
+      updateMessagePrompt,
+    ],
+  );
+
+  const handleCheckMessages = useCallback(() => {
+    flowSessionIdRef.current += 1;
+    const sessionId = flowSessionIdRef.current;
+    recognitionRef.current?.abort();
+    updateActivePanel('messages');
+    setFeedback(null);
+    updateMessagePrompt(EMPTY_MESSAGE_PROMPT);
+
+    const list = messagesRef.current;
+    if (list.length === 0) {
+      speakResponse('ఇంక మెసేజ్లు లేవు', 'You have no messages.', {
+        phraseKey: PHRASE_KEYS.NO_MORE_MESSAGES,
+        sessionId,
+        onSpeechFinished: () => {
+          askAnythingElseAndListen(sessionId);
+        },
+      });
+      return;
+    }
+
+    const senderNamesTe = Array.from(
+      new Set(list.map((m) => m.shortSenderTe ?? m.senderTe)),
+    ).join(', ');
+    const senderNamesEn = Array.from(new Set(list.map((m) => m.senderEn))).join(', ');
+
+    const summaryTe = `మీకు ${list.length} మెసేజ్లు ఉన్నాయి. ${senderNamesTe} నుంచి.`;
+    const summaryEn = `You have ${list.length} messages, from ${senderNamesEn}.`;
+
+    speakResponse(summaryTe, summaryEn, {
+      sessionId,
+      onSpeechFinished: () => {
+        askAnythingElseAndListen(sessionId);
+      },
+    });
+  }, [askAnythingElseAndListen, speakResponse, updateActivePanel, updateMessagePrompt]);
+
+  const handleNextMessage = useCallback(() => {
+    const list = messagesRef.current;
+    const nextIdx = currentMessageIndexRef.current + 1;
+    if (list.length === 0 || nextIdx >= list.length) {
+      flowSessionIdRef.current += 1;
+      const sessionId = flowSessionIdRef.current;
+      updateMessagePrompt(EMPTY_MESSAGE_PROMPT);
+      updateActivePanel('messages');
+      speakResponse('ఇంక మెసేజ్లు లేవు', 'No more messages.', {
+        phraseKey: PHRASE_KEYS.NO_MORE_MESSAGES,
+        sessionId,
+        onSpeechFinished: () => {
+          askAnythingElseAndListen(sessionId);
+        },
+      });
+      return;
+    }
+    readMessageAtIndex(nextIdx, 'single');
+  }, [
+    askAnythingElseAndListen,
+    readMessageAtIndex,
+    speakResponse,
+    updateActivePanel,
+    updateMessagePrompt,
+  ]);
+
+  const handlePreviousMessage = useCallback(() => {
+    const list = messagesRef.current;
+    if (list.length === 0) {
+      flowSessionIdRef.current += 1;
+      const sessionId = flowSessionIdRef.current;
+      updateActivePanel('messages');
+      speakResponse('ఇంక మెసేజ్లు లేవు', 'No messages available.', {
+        phraseKey: PHRASE_KEYS.NO_MORE_MESSAGES,
+        sessionId,
+        onSpeechFinished: () => {
+          askAnythingElseAndListen(sessionId);
+        },
+      });
+      return;
+    }
+    if (currentMessageIndexRef.current <= 0) {
+      flowSessionIdRef.current += 1;
+      const sessionId = flowSessionIdRef.current;
+      updateActivePanel('messages');
+      updateMessagePrompt(EMPTY_MESSAGE_PROMPT);
+      speakResponse(
+        'ఇదే మొదటి మెసేజ్. ముందువి ఏవీ లేవు.',
+        'This is the first message. No earlier messages.',
+        {
+          phraseKey: PHRASE_KEYS.FIRST_MESSAGE_REACHED,
+          sessionId,
+          onSpeechFinished: () => {
+            askAnythingElseAndListen(sessionId);
+          },
+        },
+      );
+      return;
+    }
+    readMessageAtIndex(currentMessageIndexRef.current - 1, 'single');
+  }, [
+    askAnythingElseAndListen,
+    readMessageAtIndex,
+    speakResponse,
+    updateActivePanel,
+    updateMessagePrompt,
+  ]);
+
+  const handleReadSenderMessage = useCallback(
+    (senderQueries: string[]) => {
+      updateActivePanel('messages');
+      const list = messagesRef.current;
+      if (list.length === 0) {
+        flowSessionIdRef.current += 1;
+        const sessionId = flowSessionIdRef.current;
+        speakResponse('ఇంక మెసేజ్లు లేవు', 'No messages available.', {
+          phraseKey: PHRASE_KEYS.NO_MORE_MESSAGES,
+          sessionId,
+          onSpeechFinished: () => {
+            askAnythingElseAndListen(sessionId);
+          },
+        });
+        return;
+      }
+
+      const contactMatch = findBestContactMatchFromAlternatives(senderQueries);
+
+      if (contactMatch.status === 'matched') {
+        const idx = list.findIndex((m) => m.contactId === contactMatch.contact.id);
+        if (idx !== -1) {
+          readMessageAtIndex(idx, 'single');
+          return;
+        }
+        flowSessionIdRef.current += 1;
+        const sessionId = flowSessionIdRef.current;
+        speakResponse(
+          `${contactMatch.contact.teluguName} నుంచి మెసేజ్ ఏదీ లేదు.`,
+          `There are no messages from ${contactMatch.contact.name}.`,
+          {
+            sessionId,
+            onSpeechFinished: () => {
+              askAnythingElseAndListen(sessionId);
+            },
+          },
+        );
+        return;
+      }
+
+      if (contactMatch.status === 'duplicate') {
+        const idx = list.findIndex((m) =>
+          contactMatch.matches.some((c) => c.id === m.contactId),
+        );
+        if (idx !== -1) {
+          readMessageAtIndex(idx, 'single');
+          return;
+        }
+      }
+
+      let bestMsgIndex = -1;
+      let bestDist = Infinity;
+      for (const query of senderQueries) {
+        const normQuery = normalizeSpeechText(query);
+        if (!normQuery) continue;
+        list.forEach((msg, idx) => {
+          const candidates = [msg.shortSenderTe ?? '', msg.senderTe, msg.senderEn]
+            .map(normalizeSpeechText)
+            .filter(Boolean);
+          for (const cand of candidates) {
+            if (cand === normQuery || cand.includes(normQuery) || normQuery.includes(cand)) {
+              bestMsgIndex = idx;
+              bestDist = 0;
+              return;
+            }
+            const dist = levenshteinDistance(normQuery, cand);
+            const maxAllowed = Math.max(normQuery.length, cand.length) <= 5 ? 1 : 2;
+            if (dist <= maxAllowed && dist < bestDist) {
+              bestDist = dist;
+              bestMsgIndex = idx;
+            }
+          }
+        });
+      }
+
+      if (bestMsgIndex !== -1) {
+        readMessageAtIndex(bestMsgIndex, 'single');
+        return;
+      }
+
+      flowSessionIdRef.current += 1;
+      const sessionId = flowSessionIdRef.current;
+      speakResponse(
+        'ఆ పేరుతో మెసేజ్ దొరకలేదు.',
+        'Could not find a message from that sender.',
+        {
+          sessionId,
+          onSpeechFinished: () => {
+            askAnythingElseAndListen(sessionId);
+          },
+        },
+      );
+    },
+    [
+      askAnythingElseAndListen,
+      findBestContactMatchFromAlternatives,
+      readMessageAtIndex,
+      speakResponse,
+      updateActivePanel,
     ],
   );
 
@@ -604,7 +1213,7 @@ export default function App() {
       const sessionId = flowSessionIdRef.current;
       recognitionRef.current?.abort();
       clearTelCheckTimer();
-      setActivePanel('calling');
+      updateActivePanel('calling');
       setFeedback(null);
 
       updateCallState({
@@ -627,17 +1236,24 @@ export default function App() {
         },
       );
     },
-    [beginAutoListen, clearTelCheckTimer, speakResponse, updateCallState],
+    [
+      beginAutoListen,
+      clearTelCheckTimer,
+      speakResponse,
+      updateActivePanel,
+      updateCallState,
+    ],
   );
 
   const startPhoneConfirmationPrompt = useCallback(
     (contact: Contact, phone: PhoneNumberOption, useRelationshipPrefix = false) => {
+      markStarted();
       flowSessionIdRef.current += 1;
       const sessionId = flowSessionIdRef.current;
       recognitionRef.current?.abort();
       clearTelCheckTimer();
       setFeedback(null);
-      setActivePanel('calling');
+      updateActivePanel('calling');
 
       const nextState: CallFlowState = {
         status: 'confirm_single',
@@ -669,17 +1285,25 @@ export default function App() {
         },
       });
     },
-    [beginAutoListen, clearTelCheckTimer, speakResponse, updateCallState],
+    [
+      beginAutoListen,
+      clearTelCheckTimer,
+      markStarted,
+      speakResponse,
+      updateActivePanel,
+      updateCallState,
+    ],
   );
 
   const startSingleOrMultiNumberPrompt = useCallback(
     (contact: Contact) => {
+      markStarted();
       flowSessionIdRef.current += 1;
       const sessionId = flowSessionIdRef.current;
       recognitionRef.current?.abort();
       clearTelCheckTimer();
       setFeedback(null);
-      setActivePanel('calling');
+      updateActivePanel('calling');
 
       if (contact.phones.length === 0) {
         updateCallState({
@@ -692,6 +1316,9 @@ export default function App() {
         speakResponse(err.teluguMessage, err.englishMessage, {
           phraseKey: PHRASE_KEYS.MISSING_PHONE,
           sessionId,
+          onSpeechFinished: () => {
+            askAnythingElseAndListen(sessionId);
+          },
         });
         return;
       }
@@ -724,21 +1351,25 @@ export default function App() {
       );
     },
     [
+      askAnythingElseAndListen,
       beginAutoListen,
       clearTelCheckTimer,
+      markStarted,
       speakResponse,
       startPhoneConfirmationPrompt,
+      updateActivePanel,
       updateCallState,
     ],
   );
 
   const startDuplicateContactPrompt = useCallback(
     (matches: Contact[], query: string) => {
+      markStarted();
       flowSessionIdRef.current += 1;
       const sessionId = flowSessionIdRef.current;
       recognitionRef.current?.abort();
       clearTelCheckTimer();
-      setActivePanel('calling');
+      updateActivePanel('calling');
 
       const dupState: CallFlowState = {
         status: 'disambiguate_contact',
@@ -770,18 +1401,30 @@ export default function App() {
         },
       });
     },
-    [beginAutoListen, clearTelCheckTimer, speakResponse, updateCallState],
+    [
+      beginAutoListen,
+      clearTelCheckTimer,
+      markStarted,
+      speakResponse,
+      updateActivePanel,
+      updateCallState,
+    ],
   );
 
   const handleStopSpeaking = useCallback(() => {
     flowSessionIdRef.current += 1;
+    recognitionRef.current?.abort();
     stopSpeaking();
     clearTelCheckTimer();
     setIsSpeaking(false);
+    setListeningState('idle');
+    setListeningPurpose('command');
+    updateMessagePrompt(EMPTY_MESSAGE_PROMPT);
     setFeedback(createAppFeedback('SPEAKING_STOPPED'));
-  }, [clearTelCheckTimer]);
+  }, [clearTelCheckTimer, updateMessagePrompt]);
 
   const handleReplayResponse = useCallback(() => {
+    markStarted();
     if (!isSpeechSynthesisSupported() && !lastSpokenPhraseKeyRef.current) {
       setFeedback(createAppFeedback('SYNTHESIS_UNAVAILABLE'));
       return;
@@ -796,57 +1439,23 @@ export default function App() {
         setFeedback(createAppFeedback('SYNTHESIS_UNAVAILABLE'));
       },
     });
-  }, []);
-
-  const handleReadMessage = useCallback(
-    (message: VoiceMessage) => {
-      flowSessionIdRef.current += 1;
-      const sessionId = flowSessionIdRef.current;
-      setFeedback(null);
-      setActivePanel('messages');
-      setSelectedMessageId(message.id);
-
-      if (!message.content.trim()) {
-        const emptyErr = createAppFeedback('EMPTY_MESSAGE_CONTENT');
-        setFeedback(emptyErr);
-        speakResponse(emptyErr.teluguMessage, emptyErr.englishMessage, {
-          phraseKey: PHRASE_KEYS.EMPTY_MESSAGE_CONTENT,
-          sessionId,
-        });
-        return;
-      }
-
-      const spokenBody = `${message.senderTe} పంపిన మెసేజ్: ${message.content}`;
-      speakResponse(
-        spokenBody,
-        `Reading message from ${message.senderEn}: "${message.content}"`,
-        { ttsText: spokenBody, sessionId },
-      );
-    },
-    [speakResponse],
-  );
-
-  const handleRepeatMessage = useCallback(() => {
-    const active = messages.find((m) => m.id === selectedMessageId) ?? messages[0];
-    if (!active) {
-      const noMsg = createAppFeedback('NO_MESSAGES');
-      setFeedback(noMsg);
-      speakResponse(noMsg.teluguMessage, noMsg.englishMessage, {
-        phraseKey: PHRASE_KEYS.NO_MESSAGES,
-      });
-      return;
-    }
-    handleReadMessage(active);
-  }, [handleReadMessage, messages, selectedMessageId, speakResponse]);
+  }, [markStarted]);
 
   const handleUserMessageSubmit = useCallback(
     (senderName: string, content: string) => {
+      markStarted();
       const trimmed = content.trim();
       if (!trimmed) {
+        flowSessionIdRef.current += 1;
+        const sessionId = flowSessionIdRef.current;
         const err = createAppFeedback('EMPTY_MESSAGE_CONTENT');
         setFeedback(err);
         speakResponse(err.teluguMessage, err.englishMessage, {
           phraseKey: PHRASE_KEYS.EMPTY_MESSAGE_CONTENT,
+          sessionId,
+          onSpeechFinished: () => {
+            askAnythingElseAndListen(sessionId);
+          },
         });
         return;
       }
@@ -855,25 +1464,33 @@ export default function App() {
         id: `msg-user-${Date.now()}`,
         senderEn: senderName,
         senderTe: senderName,
+        shortSenderTe: senderName,
         receivedLabel: 'మీరు అందించిన మెసేజ్ · Just now',
         content: trimmed,
         source: 'user',
       };
 
-      setMessages((prev) => [newMessage, ...prev]);
-      setSelectedMessageId(newMessage.id);
-      handleReadMessage(newMessage);
+      updateMessages((prev) => [newMessage, ...prev]);
+      readMessageAtIndex(0, 'single');
     },
-    [handleReadMessage, speakResponse],
+    [
+      askAnythingElseAndListen,
+      markStarted,
+      readMessageAtIndex,
+      speakResponse,
+      updateMessages,
+    ],
   );
 
   const processCommandAlternatives = useCallback(
     (alternativesInput: string[]) => {
+      markStarted();
       flowSessionIdRef.current += 1;
       const sessionId = flowSessionIdRef.current;
       recognitionRef.current?.abort();
       clearTelCheckTimer();
       setListeningPurpose('command');
+      updateMessagePrompt(EMPTY_MESSAGE_PROMPT);
       setFeedback(null);
 
       const candidates = alternativesInput.map((s) => s.trim()).filter(Boolean);
@@ -884,11 +1501,13 @@ export default function App() {
         speakResponse(emptyErr.teluguMessage, emptyErr.englishMessage, {
           phraseKey: PHRASE_KEYS.EMPTY_TRANSCRIPT,
           sessionId,
+          onSpeechFinished: () => {
+            askAnythingElseAndListen(sessionId);
+          },
         });
         return;
       }
 
-      // Run command parser on every alternative, selecting the first matching non-unknown intent
       let matchedAlt = candidates[0];
       let matchedIntent: VoiceCommandIntent = { type: 'unknown', rawText: candidates[0] };
 
@@ -921,9 +1540,14 @@ export default function App() {
             );
           } else {
             speakResponse(
-              'ముందుగా ఎవరికి ఫోన్ చేయాలో ఎంచుకోండి.',
-              'Please choose a contact to call first.',
-              { sessionId },
+              'ముందుగా ఎవరికి ఫోన్ చేయాలో లేదా ఏ మెసేజ్ చదవాలో చెప్పండి.',
+              'Please say who to call or ask to read a message.',
+              {
+                sessionId,
+                onSpeechFinished: () => {
+                  askAnythingElseAndListen(sessionId);
+                },
+              },
             );
           }
           return;
@@ -932,39 +1556,52 @@ export default function App() {
           if (callStateRef.current.status !== 'idle') {
             cancelCallWithVoice();
           } else {
-            speakResponse(
-              'సరే, ఏదైనా సహాయం కావాలంటే మళ్ళీ చెప్పండి.',
-              'Okay, let me know whenever you need help.',
-              { sessionId },
-            );
+            goIdleWithTapAgainNotice(sessionId);
           }
           return;
         }
+        case 'check_messages': {
+          handleCheckMessages();
+          return;
+        }
+        case 'read_all_messages': {
+          readMessageAtIndex(0, 'all');
+          return;
+        }
+        case 'next_message': {
+          handleNextMessage();
+          return;
+        }
+        case 'previous_message': {
+          handlePreviousMessage();
+          return;
+        }
+        case 'read_sender_message': {
+          const senderQueries: string[] = [];
+          for (const alt of candidates) {
+            const altIntent = parseVoiceCommand(alt);
+            if (altIntent.type === 'read_sender_message') {
+              senderQueries.push(altIntent.senderQuery);
+            }
+          }
+          handleReadSenderMessage(
+            senderQueries.length > 0 ? senderQueries : [matchedIntent.senderQuery],
+          );
+          return;
+        }
         case 'repeat': {
-          if (activePanel === 'messages') {
-            handleRepeatMessage();
+          if (activePanelRef.current === 'messages' || /చదువు|read/i.test(matchedAlt)) {
+            readMessageAtIndex(currentMessageIndexRef.current, 'single');
           } else {
             handleReplayResponse();
           }
           return;
         }
         case 'read_message': {
-          setActivePanel('messages');
-          const latest = messages.find((m) => m.id === selectedMessageId) ?? messages[0];
-          if (!latest) {
-            const noMsg = createAppFeedback('NO_MESSAGES');
-            setFeedback(noMsg);
-            speakResponse(noMsg.teluguMessage, noMsg.englishMessage, {
-              phraseKey: PHRASE_KEYS.NO_MESSAGES,
-              sessionId,
-            });
-            return;
-          }
-          handleReadMessage(latest);
+          readMessageAtIndex(currentMessageIndexRef.current, 'single');
           return;
         }
         case 'call': {
-          // Check all call-query alternatives across contact matcher before asking "ఎవరికి ఫోన్ చేయాలి?"
           const callQueries: string[] = [];
           for (const alt of candidates) {
             const altIntent = parseVoiceCommand(alt);
@@ -994,7 +1631,6 @@ export default function App() {
         }
         case 'unknown':
         default: {
-          // Also check if user spoke just a contact name directly without "Call"
           const directContactMatch = findBestContactMatchFromAlternatives(candidates);
           if (directContactMatch.status === 'matched') {
             startSingleOrMultiNumberPrompt(directContactMatch.contact);
@@ -1013,30 +1649,92 @@ export default function App() {
           speakResponse(unknownCmd.teluguMessage, unknownCmd.englishMessage, {
             phraseKey: PHRASE_KEYS.UNKNOWN_COMMAND,
             sessionId,
+            onSpeechFinished: () => {
+              askAnythingElseAndListen(sessionId);
+            },
           });
         }
       }
     },
     [
-      activePanel,
+      askAnythingElseAndListen,
       askForContactName,
       cancelCallWithVoice,
       clearTelCheckTimer,
       executeConfirmedCall,
       findBestContactMatchFromAlternatives,
-      handleReadMessage,
-      handleRepeatMessage,
+      goIdleWithTapAgainNotice,
+      handleCheckMessages,
+      handleNextMessage,
+      handlePreviousMessage,
+      handleReadSenderMessage,
       handleReplayResponse,
       handleStopSpeaking,
-      messages,
-      selectedMessageId,
+      markStarted,
+      readMessageAtIndex,
       speakResponse,
       startDuplicateContactPrompt,
       startSingleOrMultiNumberPrompt,
+      updateMessagePrompt,
     ],
   );
 
+  const processCommandAlternativesRef = useRef(processCommandAlternatives);
+  processCommandAlternativesRef.current = processCommandAlternatives;
+
+  const handleFirstTapStart = useCallback(() => {
+    if (hasStartedRef.current) return;
+    markStarted();
+
+    flowSessionIdRef.current += 1;
+    const sessionId = flowSessionIdRef.current;
+    followUpSilentRoundsRef.current = 0;
+
+    recognitionRef.current?.abort();
+    clearTelCheckTimer();
+    setIsSpeaking(false);
+    setFeedback(null);
+    setTranscript('');
+    setListeningPurpose('command');
+    updateMessagePrompt(EMPTY_MESSAGE_PROMPT);
+
+    speakResponse(
+      'నమస్కారం, నేను బుజ్జిని. ఫోన్ చేయాలా, మెసేజ్ చదవాలా?',
+      'Hello, I am Bujji. Would you like to make a call or read messages?',
+      {
+        phraseKey: PHRASE_KEYS.WELCOME_PROMPT,
+        sessionId,
+        onSpeechFinished: () => {
+          beginFollowUpListen(sessionId, 0);
+        },
+      },
+    );
+  }, [
+    beginFollowUpListen,
+    clearTelCheckTimer,
+    markStarted,
+    speakResponse,
+    updateMessagePrompt,
+  ]);
+
+  const handleRootClick = useCallback(
+    (event: MouseEvent<HTMLDivElement>) => {
+      if (hasStartedRef.current) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target?.closest(
+          '[data-skip-first-tap="true"], input, textarea, select, a',
+        )
+      ) {
+        return;
+      }
+      handleFirstTapStart();
+    },
+    [handleFirstTapStart],
+  );
+
   const handleStartListening = useCallback(() => {
+    markStarted();
     if (!isSpeechRecognitionSupported()) {
       setFeedback(createAppFeedback('SPEECH_RECOGNITION_UNAVAILABLE'));
       return;
@@ -1044,14 +1742,15 @@ export default function App() {
 
     flowSessionIdRef.current += 1;
     const sessionId = flowSessionIdRef.current;
+    followUpSilentRoundsRef.current = 0;
 
     stopSpeaking();
-    unlockSpeechSynthesis();
     clearTelCheckTimer();
     setIsSpeaking(false);
     setFeedback(null);
     setTranscript('');
     setListeningPurpose('command');
+    updateMessagePrompt(EMPTY_MESSAGE_PROMPT);
 
     recognitionRef.current?.abort();
     setListeningState('listening');
@@ -1078,12 +1777,18 @@ export default function App() {
         setListeningState('idle');
         const errFeedback = createAppFeedback(errorCode, detail);
         setFeedback(errFeedback);
+        const canContinueFollowUp =
+          errorCode !== 'MIC_PERMISSION_DENIED' &&
+          errorCode !== 'SPEECH_RECOGNITION_UNAVAILABLE';
         speakResponse(errFeedback.teluguMessage, errFeedback.englishMessage, {
           phraseKey:
             errorCode === 'EMPTY_TRANSCRIPT'
               ? PHRASE_KEYS.EMPTY_TRANSCRIPT
               : undefined,
           sessionId,
+          onSpeechFinished: canContinueFollowUp
+            ? () => askAnythingElseAndListen(sessionId)
+            : undefined,
         });
       },
       onEnd: () => {
@@ -1094,7 +1799,15 @@ export default function App() {
     });
 
     recognitionRef.current = session;
-  }, [clearTelCheckTimer, locale, processCommandAlternatives, speakResponse]);
+  }, [
+    askAnythingElseAndListen,
+    clearTelCheckTimer,
+    locale,
+    markStarted,
+    processCommandAlternatives,
+    speakResponse,
+    updateMessagePrompt,
+  ]);
 
   const handleStopListening = useCallback(() => {
     flowSessionIdRef.current += 1;
@@ -1103,105 +1816,151 @@ export default function App() {
     setListeningPurpose('command');
   }, []);
 
-  const isListeningForAnswer =
+  const isListeningForCallAnswer =
     listeningState === 'listening' &&
     (listeningPurpose === 'confirm_yes_no' ||
       listeningPurpose === 'choose_option' ||
       listeningPurpose === 'ask_contact_name');
 
+  const isListeningForNextMessage =
+    listeningState === 'listening' && listeningPurpose === 'confirm_next_message';
+
+  const isFollowingUp =
+    listeningState === 'listening' && listeningPurpose === 'follow_up_command';
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+    <div
+      onClick={handleRootClick}
+      className="min-h-screen bg-slate-50 text-slate-900 flex flex-col"
+    >
       <HeaderGreeting />
 
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-5">
+      <main className="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-6">
         {feedback && (
-          <ErrorBanner
-            feedback={feedback}
-            onDismiss={() => setFeedback(null)}
-            onRetryVoice={
-              capabilities.recognitionSupported ? handleStartListening : undefined
+          <div data-skip-first-tap="true">
+            <ErrorBanner
+              feedback={feedback}
+              onDismiss={() => setFeedback(null)}
+              onRetryVoice={
+                capabilities.recognitionSupported ? handleStartListening : undefined
+              }
+            />
+          </div>
+        )}
+
+        <VoiceConsole
+          hasStarted={hasStarted}
+          listeningState={listeningState}
+          isSpeaking={isSpeaking}
+          isFollowingUp={isFollowingUp}
+          transcript={transcript}
+          responseTe={responseTe}
+          responseEn={responseEn}
+          activePanel={activePanel}
+          locale={locale}
+          capabilities={capabilities}
+          onLocaleChange={(nextLocale) => {
+            markStarted();
+            setLocale(nextLocale);
+          }}
+          onFirstTapStart={handleFirstTapStart}
+          onStartListening={handleStartListening}
+          onStopListening={handleStopListening}
+          onStopSpeaking={handleStopSpeaking}
+          onReplayResponse={handleReplayResponse}
+          onSelectPanel={(panel) => {
+            markStarted();
+            setFeedback(null);
+            updateActivePanel(panel);
+          }}
+          onSubmitTextCommand={(cmd) => processCommandAlternatives([cmd])}
+        />
+
+        {activePanel === 'calling' && (
+          <CallingPanel
+            contacts={contacts}
+            callState={callState}
+            isListeningForAnswer={isListeningForCallAnswer}
+            onSelectContact={startSingleOrMultiNumberPrompt}
+            onSelectPhone={(contact, phone) =>
+              startPhoneConfirmationPrompt(contact, phone, false)
             }
+            onConfirmCall={() => {
+              if (callState.selectedContact && callState.selectedPhone) {
+                executeConfirmedCall(
+                  callState.selectedContact,
+                  callState.selectedPhone,
+                  false,
+                );
+              }
+            }}
+            onCancelCall={() => cancelCallWithVoice()}
+            onResetCallFlow={() => {
+              flowSessionIdRef.current += 1;
+              clearTelCheckTimer();
+              updateCallState({ status: 'idle' });
+              setFeedback(null);
+            }}
           />
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-6">
-            <VoiceConsole
-              listeningState={listeningState}
-              isSpeaking={isSpeaking}
-              transcript={transcript}
-              responseTe={responseTe}
-              responseEn={responseEn}
-              activePanel={activePanel}
-              locale={locale}
-              capabilities={capabilities}
-              onLocaleChange={setLocale}
-              onStartListening={handleStartListening}
-              onStopListening={handleStopListening}
-              onStopSpeaking={handleStopSpeaking}
-              onReplayResponse={handleReplayResponse}
-              onSelectPanel={(panel) => {
-                setFeedback(null);
-                setActivePanel(panel);
-              }}
-              onSubmitTextCommand={(cmd) => processCommandAlternatives([cmd])}
-            />
-          </div>
-
-          <div className="lg:col-span-6">
-            {activePanel === 'calling' ? (
-              <CallingPanel
-                contacts={contacts}
-                callState={callState}
-                isListeningForAnswer={isListeningForAnswer}
-                onSelectContact={startSingleOrMultiNumberPrompt}
-                onSelectPhone={(contact, phone) =>
-                  startPhoneConfirmationPrompt(contact, phone, false)
-                }
-                onConfirmCall={() => {
-                  if (callState.selectedContact && callState.selectedPhone) {
-                    executeConfirmedCall(
-                      callState.selectedContact,
-                      callState.selectedPhone,
-                      false,
-                    );
-                  }
-                }}
-                onCancelCall={() => cancelCallWithVoice()}
-                onResetCallFlow={() => {
-                  flowSessionIdRef.current += 1;
-                  clearTelCheckTimer();
-                  updateCallState({ status: 'idle' });
-                  setFeedback(null);
-                }}
-              />
-            ) : (
-              <MessageReaderPanel
-                messages={messages}
-                selectedMessageId={selectedMessageId}
-                isSpeaking={isSpeaking}
-                onSelectMessage={(msg) => {
-                  setFeedback(null);
-                  setSelectedMessageId(msg.id);
-                }}
-                onReadMessage={handleReadMessage}
-                onStopReading={handleStopSpeaking}
-                onRepeatMessage={handleRepeatMessage}
-                onUserMessageSubmit={handleUserMessageSubmit}
-                onEmptyMessageAttempt={() => {
-                  const err = createAppFeedback('EMPTY_MESSAGE_CONTENT');
-                  setFeedback(err);
-                  speakResponse(err.teluguMessage, err.englishMessage, {
-                    phraseKey: PHRASE_KEYS.EMPTY_MESSAGE_CONTENT,
-                  });
-                }}
-              />
-            )}
-          </div>
-        </div>
+        {activePanel === 'messages' && (
+          <MessageReaderPanel
+            messages={messages}
+            currentIndex={currentMessageIndex}
+            isSpeaking={isSpeaking}
+            isListeningForNext={isListeningForNextMessage}
+            messagePrompt={messagePrompt}
+            onSelectIndex={(idx) => {
+              markStarted();
+              flowSessionIdRef.current += 1;
+              stopSpeaking();
+              setIsSpeaking(false);
+              setFeedback(null);
+              updateMessagePrompt(EMPTY_MESSAGE_PROMPT);
+              updateCurrentMessageIndex(idx);
+            }}
+            onReadCurrent={() => {
+              markStarted();
+              readMessageAtIndex(currentMessageIndexRef.current, 'single');
+            }}
+            onReadAll={() => {
+              markStarted();
+              readMessageAtIndex(0, 'all');
+            }}
+            onNext={() => {
+              markStarted();
+              handleNextMessage();
+            }}
+            onPrevious={() => {
+              markStarted();
+              handlePreviousMessage();
+            }}
+            onRepeat={() => {
+              markStarted();
+              readMessageAtIndex(currentMessageIndexRef.current, 'single');
+            }}
+            onStopReading={handleStopSpeaking}
+            onUserMessageSubmit={handleUserMessageSubmit}
+            onEmptyMessageAttempt={() => {
+              markStarted();
+              flowSessionIdRef.current += 1;
+              const sessionId = flowSessionIdRef.current;
+              const err = createAppFeedback('EMPTY_MESSAGE_CONTENT');
+              setFeedback(err);
+              speakResponse(err.teluguMessage, err.englishMessage, {
+                phraseKey: PHRASE_KEYS.EMPTY_MESSAGE_CONTENT,
+                sessionId,
+                onSpeechFinished: () => {
+                  askAnythingElseAndListen(sessionId);
+                },
+              });
+            }}
+          />
+        )}
       </main>
 
-      <footer className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-4 border-t border-slate-200 text-xs sm:text-sm text-slate-600 flex flex-wrap items-center justify-between gap-2">
+      <footer className="max-w-3xl w-full mx-auto px-4 sm:px-6 py-4 border-t border-slate-200 text-xs sm:text-sm text-slate-600 flex flex-wrap items-center justify-between gap-2">
         <span>బుజ్జి (Bujji) · టెక్నాలజీ మనుషులకు అనుగుణంగా ఉండాలి</span>
         <span>
           Privacy-first prototype · No cloud uploads · Sample contacts &amp; messages only
@@ -1210,6 +1969,7 @@ export default function App() {
 
       <BigConfirmationOverlay
         callState={callState}
+        messagePrompt={messagePrompt}
         onConfirmCallViaOverlay={() => {
           if (callState.selectedContact && callState.selectedPhone) {
             executeConfirmedCall(
@@ -1223,6 +1983,11 @@ export default function App() {
         onSelectPhone={(contact, phone) =>
           startPhoneConfirmationPrompt(contact, phone, false)
         }
+        onConfirmNextMessage={() => {
+          const nextIdx = currentMessageIndexRef.current + 1;
+          readMessageAtIndex(nextIdx, 'single');
+        }}
+        onCancelNextMessage={() => stopReadingWithVoice()}
         onCancel={() => cancelCallWithVoice()}
       />
 
