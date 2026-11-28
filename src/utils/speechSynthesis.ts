@@ -10,6 +10,7 @@ export interface VoiceAvailability {
   teluguVoiceAvailable: boolean;
   selectedVoice: SpeechSynthesisVoice | null;
   selectedVoiceName: string | null;
+  piperAvailable?: boolean;
 }
 
 export function isSpeechSynthesisSupported(): boolean {
@@ -18,6 +19,15 @@ export function isSpeechSynthesisSupported(): boolean {
     'speechSynthesis' in window &&
     typeof SpeechSynthesisUtterance !== 'undefined'
   );
+}
+
+// Check if Piper TTS endpoint is available (set by server via window flag or health check)
+let piperAvailable = false;
+export function setPiperAvailable(available: boolean) {
+  piperAvailable = available;
+}
+export function isPiperAvailable(): boolean {
+  return piperAvailable;
 }
 
 const FEMALE_VOICE_HINTS = [
@@ -335,6 +345,29 @@ function buildPayloadForVoice(
   voicesLoaded: boolean,
 ): string {
   const preferredLang = options.preferredLanguage ?? 'te';
+
+  // If Telugu script detected, handle based on target language
+  if (containsTeluguScript(trimmedText)) {
+    if (preferredLang === 'te') {
+      // Telugu mode: use Telugu script directly
+      const selectedLang = (voice?.lang ?? '').toLowerCase();
+      if (selectedLang.startsWith('te')) {
+        return trimmedText;
+      }
+      if (voicesLoaded && voice && selectedLang.startsWith('hi')) {
+        return transliterateTeluguToDevanagari(trimmedText);
+      }
+      // Telugu mode but non-Telugu voice - fallback to Latin transliteration
+      return transliterateTeluguToLatin(trimmedText);
+    }
+
+    // English mode: transliterate Telugu to Latin for English TTS
+    if (preferredLang === 'en') {
+      return transliterateTeluguToLatin(trimmedText);
+    }
+  }
+
+  // Non-Telugu text: return as-is
   if (preferredLang !== 'te') {
     return trimmedText;
   }
@@ -345,15 +378,12 @@ function buildPayloadForVoice(
   }
 
   if (voicesLoaded && voice) {
-    if (selectedLang.startsWith('hi') && containsTeluguScript(trimmedText)) {
+    if (selectedLang.startsWith('hi')) {
       return transliterateTeluguToDevanagari(trimmedText);
     }
     if (!selectedLang.startsWith('te')) {
       if (options.fallbackText?.trim()) {
         return options.fallbackText.trim();
-      }
-      if (containsTeluguScript(trimmedText)) {
-        return transliterateTeluguToLatin(trimmedText);
       }
     }
   }
@@ -373,6 +403,7 @@ function selectBestVoice(preferredLang: 'te' | 'en'): SpeechSynthesisVoice | nul
 export function speakText(options: SpeakOptions): VoiceAvailability {
   const preferredLang = options.preferredLanguage ?? 'te';
   const initialAvailability = resolveVoiceAvailability(preferredLang);
+  initialAvailability.piperAvailable = isPiperAvailable();
   const trimmed = options.text.trim();
 
   if (!trimmed) {
@@ -383,6 +414,13 @@ export function speakText(options: SpeakOptions): VoiceAvailability {
 
   // Always cancel any prior speech/audio and reset state before scheduling the new speak
   stopSpeaking();
+
+  // Try Piper TTS first if available (offline, high quality)
+  if (isPiperAvailable()) {
+    isSpeakingFlag = true;
+    speakViaPiper(trimmed, preferredLang, options);
+    return initialAvailability;
+  }
 
   // Try phrase audio first for Telugu
   if (preferredLang === 'te' && options.phraseKey) {
@@ -406,7 +444,7 @@ export function speakText(options: SpeakOptions): VoiceAvailability {
     return initialAvailability;
   }
 
-  // Direct to synthesis
+  // Direct to browser synthesis
   speakViaSynthesis(options);
   return initialAvailability;
 }
@@ -496,4 +534,38 @@ function speakViaSynthesis(options: SpeakOptions): void {
     logSpeechEvent('error', { exception: String(err) });
     options.onError?.();
   }
+}
+
+function speakViaPiper(text: string, lang: 'te' | 'en', options: SpeakOptions): void {
+  const voice = lang === 'te' ? 'te_IN' : 'en_US';
+  const url = `/api/tts`;
+
+  fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, lang }),
+  })
+    .then((res) => {
+      if (!res.ok) throw new Error(`Piper HTTP ${res.status}`);
+      return res.arrayBuffer();
+    })
+    .then((arrayBuffer) => {
+      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      audioCtx.decodeAudioData(arrayBuffer).then((buffer) => {
+        const source = audioCtx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(audioCtx.destination);
+        source.onended = () => {
+          resetSpeakingState();
+          options.onEnd?.();
+        };
+        source.start(0);
+        options.onStart?.();
+      });
+    })
+    .catch((err) => {
+      console.warn('Piper TTS failed, falling back to browser:', err);
+      // Fallback to browser synthesis
+      speakViaSynthesis(options);
+    });
 }

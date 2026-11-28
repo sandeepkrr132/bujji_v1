@@ -54,6 +54,7 @@ import {
   speakText,
   stopSpeaking,
   unlockSpeechSynthesis,
+  setPiperAvailable,
 } from './utils/speechSynthesis';
 import { getDemoContacts, getDemoMessages } from './data/demoData';
 
@@ -232,6 +233,14 @@ export default function App() {
     return () => {
       mounted = false;
     };
+  }, []);
+
+  // Check Piper TTS availability on startup
+  useEffect(() => {
+    fetch('/health')
+      .then((r) => r.ok && fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'test', lang: 'te' }) }))
+      .then((r) => r?.ok && setPiperAvailable(true))
+      .catch(() => { /* Piper not available */ });
   }, []);
 
   useEffect(() => {

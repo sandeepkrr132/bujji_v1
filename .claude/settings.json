@@ -1,0 +1,9 @@
+{
+  "hooks": {
+    "docker:build": "docker compose build",
+    "docker:up": "docker compose up -d",
+    "docker:logs": "docker compose logs -f",
+    "docker:down": "docker compose down",
+    "docker:test-tts": "curl -X POST http://localhost:3000/api/tts -H \"Content-Type: application/json\" -d '{\"text\": \"నమస్కారం, నేను బుజ్జిని\", \"lang\": \"te\"}' --output test-te.wav"
+  }
+}
