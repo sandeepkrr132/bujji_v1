@@ -137,6 +137,12 @@ export const PHRASE_CATALOG: PhraseCatalogEntry[] = [
     teluguText: 'సరే, చదవడం ఆపేశాను.',
     description: 'Spoken when user declines reading the next message',
   },
+  {
+    key: 'no_phone_on_device',
+    filePath: 'public/audio/no_phone_on_device.mp3',
+    teluguText: 'ఈ పరికరంలో ఫోన్ లేదు, ఫోన్లో ప్రయత్నించండి',
+    description: 'Spoken when tel: dialer cannot open on the current device (e.g. desktop)',
+  },
   // Contact-specific confirmation phrases
   {
     key: 'confirm_call_contact-amma',
@@ -210,6 +216,7 @@ export const PHRASE_KEYS = {
   NO_MORE_MESSAGES: 'no_more_messages',
   FIRST_MESSAGE_REACHED: 'first_message_reached',
   STOPPED_READING: 'stopped_reading',
+  NO_PHONE_ON_DEVICE: 'no_phone_on_device',
   confirmCallForContact: (contactId: string) => `confirm_call_${contactId}`,
 } as const;
 

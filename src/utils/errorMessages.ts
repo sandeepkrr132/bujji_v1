@@ -101,6 +101,13 @@ const FEEDBACK_MAP: Record<ErrorCode, Omit<AppFeedback, 'code'>> = {
       'There was a problem listening on this device. Please retry or use the manual buttons below.',
     canRetryVoice: true,
   },
+  DEVICE_NO_PHONE: {
+    severity: 'warning',
+    teluguMessage: 'ఈ పరికరంలో ఫోన్ లేదు, ఫోన్లో ప్రయత్నించండి',
+    englishMessage:
+      'No phone dialer is available on this device. Please try on a mobile phone.',
+    canRetryVoice: false,
+  },
 };
 
 export function createAppFeedback(code: ErrorCode, customEnglishSuffix?: string): AppFeedback {

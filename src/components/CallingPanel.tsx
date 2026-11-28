@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { CallFlowState, Contact, PhoneNumberOption } from '../types/bujji';
 import { filterContactsForSearch, sanitizeTelHref } from '../utils/contactMatcher';
+import { getContactOrigin, getOriginBadgeLabel } from '../utils/contactStorage';
 
 interface CallingPanelProps {
   contacts: Contact[];
@@ -51,7 +52,7 @@ export function CallingPanel({
           ఫోన్ చేయండి · Call a Contact
         </h2>
         <p className="text-sm text-slate-600 mt-1">
-          నమూనా కాంటాక్టులు · Demonstration contacts only (no real phonebook access)
+          నమూనా &amp; స్థానిక కాంటాక్టులు · Demo &amp; locally saved contacts (no automatic phonebook access)
         </p>
       </div>
 
@@ -94,10 +95,15 @@ export function CallingPanel({
               <UserCheck className="w-7 h-7 text-blue-800 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-1">
                 <p className="text-xl sm:text-2xl font-bold text-slate-950 leading-snug">
-                  {callState.selectedContact.relationshipTe}, {callState.selectedContact.teluguName} గారికి ఫోన్ చేయాలా?
+                  {callState.selectedContact.relationshipTe
+                    ? `${callState.selectedContact.relationshipTe}, ${callState.selectedContact.teluguName} గారికి ఫోన్ చేయాలా?`
+                    : `${callState.selectedContact.teluguName} గారికి ఫోన్ చేయాలా?`}
                 </p>
                 <p className="text-base text-slate-700">
-                  {callState.selectedContact.relationshipEn}, {callState.selectedContact.name} — {callState.selectedPhone.labelEn}
+                  {callState.selectedContact.relationshipEn
+                    ? `${callState.selectedContact.relationshipEn}, `
+                    : ''}
+                  {callState.selectedContact.name} — {callState.selectedPhone.labelEn}
                 </p>
                 <p className="text-lg font-bold text-blue-950 tabular-nums">
                   {callState.selectedPhone.number}
@@ -285,6 +291,16 @@ export function CallingPanel({
               <p className="text-2xl font-bold text-slate-950 tabular-nums pt-1">
                 {callState.selectedPhone.number}
               </p>
+              {callState.fallbackReason === 'tel_blocked' && (
+                <div className="mt-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950">
+                  <p className="text-base sm:text-lg font-bold">
+                    ఈ పరికరంలో ఫోన్ లేదు, ఫోన్లో ప్రయత్నించండి
+                  </p>
+                  <p className="text-xs sm:text-sm text-amber-900">
+                    No phone dialer app opened on this device. Please try on a mobile phone.
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap gap-3">
@@ -377,6 +393,9 @@ export function CallingPanel({
                   ? contact.phones[0].number
                   : `${contact.phones.length} నంబర్లు · ${contact.phones.length} numbers`;
 
+            const origin = getContactOrigin(contact);
+            const originBadge = getOriginBadgeLabel(origin);
+
             return (
               <button
                 key={contact.id}
@@ -386,12 +405,19 @@ export function CallingPanel({
                 className="w-full min-h-[64px] px-4 py-3.5 bg-white hover:bg-blue-50/60 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer"
               >
                 <div className="min-w-0">
-                  <p className="text-lg font-bold text-slate-950 truncate">
-                    {contact.relationshipTe} · {contact.teluguName}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-lg font-bold text-slate-950 truncate">
+                      {contact.relationshipTe
+                        ? `${contact.relationshipTe} · ${contact.teluguName}`
+                        : contact.teluguName}
+                    </p>
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded border border-slate-200 bg-slate-50 text-slate-600 shrink-0">
+                      {originBadge.en}
+                    </span>
+                  </div>
                   <p className="text-sm text-slate-600 truncate">
                     <span>{contact.relationshipEn}</span>
-                    <span aria-hidden="true"> · </span>
+                    {contact.relationshipEn && <span aria-hidden="true"> · </span>}
                     <span>{contact.name}</span>
                     <span aria-hidden="true"> · </span>
                     <span className="tabular-nums">{phoneSummary}</span>

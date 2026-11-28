@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { BigConfirmationOverlay } from './components/BigConfirmationOverlay';
 import { CallingPanel } from './components/CallingPanel';
+import { ContactEditorScreen } from './components/ContactEditorScreen';
 import { ErrorBanner } from './components/ErrorBanner';
 import { HeaderGreeting } from './components/HeaderGreeting';
 import { MessageReaderPanel } from './components/MessageReaderPanel';
 import { VoiceConsole } from './components/VoiceConsole';
-import { DEMO_CONTACTS, DEMO_MESSAGES } from './data/demoData';
+import { DEMO_MESSAGES } from './data/demoData';
 import type {
   ActivePanel,
   AppFeedback,
@@ -32,6 +33,12 @@ import {
   sanitizeTelHref,
   type ContactMatchResult,
 } from './utils/contactMatcher';
+import {
+  cloneDemoContacts,
+  getContactOrigin,
+  loadStoredContacts,
+  saveStoredContacts,
+} from './utils/contactStorage';
 import { createAppFeedback } from './utils/errorMessages';
 import { PHRASE_KEYS } from './utils/phraseAudio';
 import {
@@ -65,11 +72,12 @@ const EMPTY_MESSAGE_PROMPT: MessagePromptState = {
 };
 
 export default function App() {
-  const [contacts] = useState<Contact[]>(DEMO_CONTACTS);
+  const [contacts, setContacts] = useState<Contact[]>(() => loadStoredContacts());
   const [messages, setMessages] = useState<VoiceMessage[]>(DEMO_MESSAGES);
   const [currentMessageIndex, setCurrentMessageIndex] = useState<number>(0);
 
   const [hasStarted, setHasStarted] = useState<boolean>(false);
+  const [isContactEditorOpen, setIsContactEditorOpen] = useState<boolean>(false);
   const [activePanel, setActivePanel] = useState<ActivePanel | null>(null);
   const [listeningState, setListeningState] = useState<ListeningState>('idle');
   const [listeningPurpose, setListeningPurpose] = useState<ListeningPurpose>('command');
@@ -149,6 +157,14 @@ export default function App() {
     setMessages((prev) => {
       const next = updater(prev);
       messagesRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const updateContacts = useCallback((updater: (prev: Contact[]) => Contact[]) => {
+    setContacts((prev) => {
+      const next = updater(prev);
+      saveStoredContacts(next);
       return next;
     });
   }, []);
@@ -557,6 +573,37 @@ export default function App() {
     [askAnythingElseAndListen, clearListenDelayTimer, speakResponse, updateMessagePrompt],
   );
 
+  const handleTelBlockedFallback = useCallback(
+    (baseState: CallFlowState, expectedSessionId: number) => {
+      if (expectedSessionId !== flowSessionIdRef.current) return;
+      clearListenDelayTimer();
+      recognitionRef.current?.abort();
+      setListeningState('idle');
+      setListeningPurpose('command');
+
+      updateCallState({
+        ...baseState,
+        requiresBigButtonFallback: false,
+        fallbackReason: 'tel_blocked',
+      });
+      const err = createAppFeedback('DEVICE_NO_PHONE');
+      setFeedback(err);
+      speakResponse(err.teluguMessage, err.englishMessage, {
+        phraseKey: PHRASE_KEYS.NO_PHONE_ON_DEVICE,
+        sessionId: expectedSessionId,
+        onSpeechFinished: () => {
+          askAnythingElseAndListen(expectedSessionId);
+        },
+      });
+    },
+    [
+      askAnythingElseAndListen,
+      clearListenDelayTimer,
+      speakResponse,
+      updateCallState,
+    ],
+  );
+
   const executeConfirmedCall = useCallback(
     (contact: Contact, phone: PhoneNumberOption, viaVoice: boolean) => {
       flowSessionIdRef.current += 1;
@@ -597,22 +644,22 @@ export default function App() {
         }
 
         if (blockedImmediately) {
-          activateBigButtonFallback(readyState, 'tel_blocked');
+          handleTelBlockedFallback(readyState, sessionId);
           return;
         }
-
-        telCheckTimerRef.current = window.setTimeout(() => {
-          telCheckTimerRef.current = null;
-          if (sessionId !== flowSessionIdRef.current) return;
-          if (document.visibilityState === 'visible' && document.hasFocus()) {
-            activateBigButtonFallback(readyState, 'tel_blocked');
-          }
-        }, 900);
       }
+
+      telCheckTimerRef.current = window.setTimeout(() => {
+        telCheckTimerRef.current = null;
+        if (sessionId !== flowSessionIdRef.current) return;
+        if (document.visibilityState === 'visible' && document.hasFocus()) {
+          handleTelBlockedFallback(readyState, sessionId);
+        }
+      }, 900);
     },
     [
-      activateBigButtonFallback,
       clearTelCheckTimer,
+      handleTelBlockedFallback,
       speakResponse,
       updateActivePanel,
       updateCallState,
@@ -1397,16 +1444,22 @@ export default function App() {
       updateCallState(nextState);
 
       const questionTe = useRelationshipPrefix
-        ? `${contact.relationshipTe}, ${contact.teluguName} గారికి ఫోన్ చేయాలా?`
+        ? contact.relationshipTe
+          ? `${contact.relationshipTe}, ${contact.teluguName} గారికి ఫోన్ చేయాలా?`
+          : `${contact.teluguName} గారికి ఫోన్ చేయాలా?`
         : `${contact.teluguName} గారి ${phone.labelTe} నంబర్‌కు ఫోన్ చేయాలా?`;
 
       const questionEn = useRelationshipPrefix
-        ? `${contact.relationshipEn}, should I call ${contact.name}?`
+        ? contact.relationshipEn
+          ? `${contact.relationshipEn}, should I call ${contact.name}?`
+          : `Should I call ${contact.name}?`
         : `Should I call ${contact.name} (${phone.labelEn}: ${phone.number})?`;
 
-      const phraseKey = useRelationshipPrefix
-        ? PHRASE_KEYS.confirmCallForContact(contact.id)
-        : undefined;
+      const isUneditedDemo = getContactOrigin(contact) === 'demo';
+      const phraseKey =
+        useRelationshipPrefix && isUneditedDemo
+          ? PHRASE_KEYS.confirmCallForContact(contact.id)
+          : undefined;
 
       speakResponse(questionTe, questionEn, {
         phraseKey,
@@ -2075,6 +2128,48 @@ export default function App() {
     ],
   );
 
+  const handleOpenContactEditor = useCallback(() => {
+    flowSessionIdRef.current += 1;
+    clearListenDelayTimer();
+    recognitionRef.current?.abort();
+    clearTelCheckTimer();
+    stopSpeaking();
+    setIsSpeaking(false);
+    setListeningState('idle');
+    setListeningPurpose('command');
+    setFeedback(null);
+    updateCallState({ status: 'idle' });
+    setIsContactEditorOpen(true);
+  }, [clearListenDelayTimer, clearTelCheckTimer, updateCallState]);
+
+  const handleSaveContact = useCallback(
+    (saved: Contact) => {
+      updateContacts((prev) => {
+        const exists = prev.some((c) => c.id === saved.id);
+        if (exists) {
+          return prev.map((c) => (c.id === saved.id ? saved : c));
+        }
+        return [saved, ...prev];
+      });
+    },
+    [updateContacts],
+  );
+
+  const handleDeleteContact = useCallback(
+    (contactId: string) => {
+      updateContacts((prev) => prev.filter((c) => c.id !== contactId));
+    },
+    [updateContacts],
+  );
+
+  const handleResetToDemoContacts = useCallback(() => {
+    updateContacts(() => cloneDemoContacts());
+  }, [updateContacts]);
+
+  const handleDeleteAllMyContacts = useCallback(() => {
+    updateContacts((prev) => prev.filter((c) => getContactOrigin(c) === 'demo'));
+  }, [updateContacts]);
+
   const isListeningForCallAnswer =
     listeningState === 'listening' &&
     (listeningPurpose === 'confirm_yes_no' ||
@@ -2095,132 +2190,159 @@ export default function App() {
       <HeaderGreeting />
 
       <main className="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-6">
-        {feedback && (
+        {isContactEditorOpen ? (
           <div data-skip-first-tap="true">
-            <ErrorBanner
-              feedback={feedback}
-              onDismiss={() => setFeedback(null)}
-              onRetryVoice={
-                capabilities.recognitionSupported ? handleStartListening : undefined
-              }
+            <ContactEditorScreen
+              contacts={contacts}
+              onSaveContact={handleSaveContact}
+              onDeleteContact={handleDeleteContact}
+              onResetToDemo={handleResetToDemoContacts}
+              onDeleteAllMyContacts={handleDeleteAllMyContacts}
+              onBack={() => setIsContactEditorOpen(false)}
             />
           </div>
-        )}
+        ) : (
+          <>
+            {feedback && (
+              <div data-skip-first-tap="true">
+                <ErrorBanner
+                  feedback={feedback}
+                  onDismiss={() => setFeedback(null)}
+                  onRetryVoice={
+                    capabilities.recognitionSupported ? handleStartListening : undefined
+                  }
+                />
+              </div>
+            )}
 
-        <VoiceConsole
-          hasStarted={hasStarted}
-          listeningState={listeningState}
-          isSpeaking={isSpeaking}
-          isFollowingUp={isFollowingUp}
-          transcript={transcript}
-          responseTe={responseTe}
-          responseEn={responseEn}
-          activePanel={activePanel}
-          locale={locale}
-          capabilities={capabilities}
-          onLocaleChange={handleLocaleChange}
-          onFirstTapStart={handleFirstTapStart}
-          onStartListening={handleStartListening}
-          onStopListening={handleStopListening}
-          onStopSpeaking={handleStopSpeaking}
-          onReplayResponse={handleReplayResponse}
-          onSelectPanel={(panel) => {
-            markStarted();
-            setFeedback(null);
-            updateActivePanel(panel);
-          }}
-          onSubmitTextCommand={(cmd) => processCommandAlternatives([cmd])}
-        />
+            <VoiceConsole
+              hasStarted={hasStarted}
+              listeningState={listeningState}
+              isSpeaking={isSpeaking}
+              isFollowingUp={isFollowingUp}
+              transcript={transcript}
+              responseTe={responseTe}
+              responseEn={responseEn}
+              activePanel={activePanel}
+              locale={locale}
+              capabilities={capabilities}
+              onLocaleChange={handleLocaleChange}
+              onFirstTapStart={handleFirstTapStart}
+              onStartListening={handleStartListening}
+              onStopListening={handleStopListening}
+              onStopSpeaking={handleStopSpeaking}
+              onReplayResponse={handleReplayResponse}
+              onSelectPanel={(panel) => {
+                markStarted();
+                setFeedback(null);
+                updateActivePanel(panel);
+              }}
+              onSubmitTextCommand={(cmd) => processCommandAlternatives([cmd])}
+            />
 
-        {activePanel === 'calling' && (
-          <CallingPanel
-            contacts={contacts}
-            callState={callState}
-            isListeningForAnswer={isListeningForCallAnswer}
-            onSelectContact={startSingleOrMultiNumberPrompt}
-            onSelectPhone={(contact, phone) =>
-              startPhoneConfirmationPrompt(contact, phone, false)
-            }
-            onConfirmCall={() => {
-              if (callState.selectedContact && callState.selectedPhone) {
-                executeConfirmedCall(
-                  callState.selectedContact,
-                  callState.selectedPhone,
-                  false,
-                );
-              }
-            }}
-            onCancelCall={() => cancelCallWithVoice()}
-            onResetCallFlow={() => {
-              flowSessionIdRef.current += 1;
-              clearTelCheckTimer();
-              updateCallState({ status: 'idle' });
-              setFeedback(null);
-            }}
-          />
-        )}
+            {activePanel === 'calling' && (
+              <CallingPanel
+                contacts={contacts}
+                callState={callState}
+                isListeningForAnswer={isListeningForCallAnswer}
+                onSelectContact={startSingleOrMultiNumberPrompt}
+                onSelectPhone={(contact, phone) =>
+                  startPhoneConfirmationPrompt(contact, phone, false)
+                }
+                onConfirmCall={() => {
+                  if (callState.selectedContact && callState.selectedPhone) {
+                    executeConfirmedCall(
+                      callState.selectedContact,
+                      callState.selectedPhone,
+                      false,
+                    );
+                  }
+                }}
+                onCancelCall={() => cancelCallWithVoice()}
+                onResetCallFlow={() => {
+                  flowSessionIdRef.current += 1;
+                  clearTelCheckTimer();
+                  updateCallState({ status: 'idle' });
+                  setFeedback(null);
+                }}
+              />
+            )}
 
-        {activePanel === 'messages' && (
-          <MessageReaderPanel
-            messages={messages}
-            currentIndex={currentMessageIndex}
-            isSpeaking={isSpeaking}
-            isListeningForNext={isListeningForNextMessage}
-            messagePrompt={messagePrompt}
-            onSelectIndex={(idx) => {
-              markStarted();
-              flowSessionIdRef.current += 1;
-              stopSpeaking();
-              setIsSpeaking(false);
-              setFeedback(null);
-              updateMessagePrompt(EMPTY_MESSAGE_PROMPT);
-              updateCurrentMessageIndex(idx);
-            }}
-            onReadCurrent={() => {
-              markStarted();
-              readMessageAtIndex(currentMessageIndexRef.current, 'single');
-            }}
-            onReadAll={() => {
-              markStarted();
-              readMessageAtIndex(0, 'all');
-            }}
-            onNext={() => {
-              markStarted();
-              handleNextMessage();
-            }}
-            onPrevious={() => {
-              markStarted();
-              handlePreviousMessage();
-            }}
-            onRepeat={() => {
-              markStarted();
-              readMessageAtIndex(currentMessageIndexRef.current, 'single');
-            }}
-            onStopReading={handleStopSpeaking}
-            onUserMessageSubmit={handleUserMessageSubmit}
-            onEmptyMessageAttempt={() => {
-              markStarted();
-              flowSessionIdRef.current += 1;
-              const sessionId = flowSessionIdRef.current;
-              const err = createAppFeedback('EMPTY_MESSAGE_CONTENT');
-              setFeedback(err);
-              speakResponse(err.teluguMessage, err.englishMessage, {
-                phraseKey: PHRASE_KEYS.EMPTY_MESSAGE_CONTENT,
-                sessionId,
-                onSpeechFinished: () => {
-                  askAnythingElseAndListen(sessionId);
-                },
-              });
-            }}
-          />
+            {activePanel === 'messages' && (
+              <MessageReaderPanel
+                messages={messages}
+                currentIndex={currentMessageIndex}
+                isSpeaking={isSpeaking}
+                isListeningForNext={isListeningForNextMessage}
+                messagePrompt={messagePrompt}
+                onSelectIndex={(idx) => {
+                  markStarted();
+                  flowSessionIdRef.current += 1;
+                  stopSpeaking();
+                  setIsSpeaking(false);
+                  setFeedback(null);
+                  updateMessagePrompt(EMPTY_MESSAGE_PROMPT);
+                  updateCurrentMessageIndex(idx);
+                }}
+                onReadCurrent={() => {
+                  markStarted();
+                  readMessageAtIndex(currentMessageIndexRef.current, 'single');
+                }}
+                onReadAll={() => {
+                  markStarted();
+                  readMessageAtIndex(0, 'all');
+                }}
+                onNext={() => {
+                  markStarted();
+                  handleNextMessage();
+                }}
+                onPrevious={() => {
+                  markStarted();
+                  handlePreviousMessage();
+                }}
+                onRepeat={() => {
+                  markStarted();
+                  readMessageAtIndex(currentMessageIndexRef.current, 'single');
+                }}
+                onStopReading={handleStopSpeaking}
+                onUserMessageSubmit={handleUserMessageSubmit}
+                onEmptyMessageAttempt={() => {
+                  markStarted();
+                  flowSessionIdRef.current += 1;
+                  const sessionId = flowSessionIdRef.current;
+                  const err = createAppFeedback('EMPTY_MESSAGE_CONTENT');
+                  setFeedback(err);
+                  speakResponse(err.teluguMessage, err.englishMessage, {
+                    phraseKey: PHRASE_KEYS.EMPTY_MESSAGE_CONTENT,
+                    sessionId,
+                    onSpeechFinished: () => {
+                      askAnythingElseAndListen(sessionId);
+                    },
+                  });
+                }}
+              />
+            )}
+          </>
         )}
       </main>
 
       <footer className="max-w-3xl w-full mx-auto px-4 sm:px-6 py-4 border-t border-slate-200 text-xs sm:text-sm text-slate-600 flex flex-wrap items-center justify-between gap-2">
         <span>బుజ్జి (Bujji) · టెక్నాలజీ మనుషులకు అనుగుణంగా ఉండాలి</span>
-        <span>
-          Privacy-first prototype · No cloud uploads · Sample contacts &amp; messages only
-        </span>
+        <div data-skip-first-tap="true" className="flex flex-wrap items-center gap-3">
+          <span>
+            Privacy-first · Saved locally · No cloud uploads
+          </span>
+          {!isContactEditorOpen && (
+            <button
+              type="button"
+              onClick={handleOpenContactEditor}
+              aria-label="కాంటాక్టులు మార్చండి, కుటుంబ సభ్యుల సెటప్ (Edit contacts for caregiver setup)"
+              className="text-xs underline text-slate-600 hover:text-slate-900 cursor-pointer py-1"
+            >
+              కాంటాక్టులు మార్చండి · Edit contacts
+            </button>
+          )}
+        </div>
       </footer>
 
       <BigConfirmationOverlay

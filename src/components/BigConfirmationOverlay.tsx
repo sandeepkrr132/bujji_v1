@@ -122,7 +122,9 @@ export function BigConfirmationOverlay({
             id="big-confirm-title"
             className="text-2xl sm:text-4xl font-bold leading-snug"
           >
-            {contact.relationshipTe}, {contact.teluguName} గారికి ఫోన్ చేయాలా?
+            {contact.relationshipTe
+              ? `${contact.relationshipTe}, ${contact.teluguName} గారికి ఫోన్ చేయాలా?`
+              : `${contact.teluguName} గారికి ఫోన్ చేయాలా?`}
           </h2>
           <p className="text-lg sm:text-xl text-blue-200 font-semibold tabular-nums">
             {contact.name} · {phone.number}

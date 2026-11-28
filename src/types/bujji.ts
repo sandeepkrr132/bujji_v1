@@ -8,6 +8,8 @@ export interface PhoneNumberOption {
   number: string;
 }
 
+export type ContactOrigin = 'demo' | 'custom' | 'phone';
+
 export interface Contact {
   id: string;
   name: string;
@@ -16,7 +18,8 @@ export interface Contact {
   relationshipTe: string;
   aliases: string[];
   phones: PhoneNumberOption[];
-  isDemo: true;
+  isDemo?: boolean;
+  origin?: ContactOrigin;
 }
 
 export type MessageSource = 'demo' | 'user';
@@ -97,7 +100,8 @@ export type ErrorCode =
   | 'NO_MESSAGES'
   | 'EMPTY_MESSAGE_CONTENT'
   | 'SPEAKING_STOPPED'
-  | 'RECOGNITION_FAILED';
+  | 'RECOGNITION_FAILED'
+  | 'DEVICE_NO_PHONE';
 
 export interface AppFeedback {
   code: ErrorCode;

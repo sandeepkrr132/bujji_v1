@@ -36,6 +36,7 @@ export const DEMO_CONTACTS: Contact[] = [
       },
     ],
     isDemo: true,
+    origin: 'demo',
   },
   {
     id: 'contact-nanna',
@@ -71,6 +72,7 @@ export const DEMO_CONTACTS: Contact[] = [
       },
     ],
     isDemo: true,
+    origin: 'demo',
   },
   {
     id: 'contact-wife',
@@ -96,6 +98,7 @@ export const DEMO_CONTACTS: Contact[] = [
       },
     ],
     isDemo: true,
+    origin: 'demo',
   },
   {
     id: 'contact-brother',
@@ -126,6 +129,7 @@ export const DEMO_CONTACTS: Contact[] = [
       },
     ],
     isDemo: true,
+    origin: 'demo',
   },
   {
     id: 'contact-suresh-doctor',
@@ -152,6 +156,7 @@ export const DEMO_CONTACTS: Contact[] = [
       },
     ],
     isDemo: true,
+    origin: 'demo',
   },
   {
     id: 'contact-suresh-neighbor',
@@ -176,6 +181,7 @@ export const DEMO_CONTACTS: Contact[] = [
       },
     ],
     isDemo: true,
+    origin: 'demo',
   },
   {
     id: 'contact-sita',
@@ -202,6 +208,7 @@ export const DEMO_CONTACTS: Contact[] = [
       },
     ],
     isDemo: true,
+    origin: 'demo',
   },
   {
     id: 'contact-ramesh',
@@ -226,6 +233,7 @@ export const DEMO_CONTACTS: Contact[] = [
       },
     ],
     isDemo: true,
+    origin: 'demo',
   },
   {
     id: 'contact-gopal-no-phone',
@@ -242,6 +250,7 @@ export const DEMO_CONTACTS: Contact[] = [
     ],
     phones: [],
     isDemo: true,
+    origin: 'demo',
   },
 ];
 

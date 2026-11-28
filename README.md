@@ -33,15 +33,20 @@ Bujji runs completely locally in the browser using standard Web Speech APIs (`Sp
     ├── utils/
     │   ├── commandParser.ts    # Telugu, Tenglish, and English voice command parser
     │   ├── contactMatcher.ts   # Name, relationship, alias, duplicate, and tel: URI utilities
+    │   ├── contactStorage.ts   # localStorage persistence, phone validation & Contact Picker wrapper
     │   ├── errorMessages.ts    # Friendly Telugu + English error catalog for all edge cases
+    │   ├── phraseAudio.ts      # Pre-recorded /public/audio phrase key catalog & loader
     │   ├── speechRecognition.ts# Browser SpeechRecognition (te-IN / en-IN) wrapper
-    │   └── speechSynthesis.ts  # Browser SpeechSynthesis wrapper with Telugu voice fallback
+    │   ├── speechSynthesis.ts  # Browser SpeechSynthesis wrapper with Telugu voice fallback
+    │   └── teluguPhonetics.ts  # Telugu-to-Devanagari / Latin fallback pronunciation
     └── components/
-        ├── HeaderGreeting.tsx  # Telugu greeting and demo-mode header
-        ├── VoiceConsole.tsx    # Large microphone button, transcript, spoken response, fallback input
-        ├── CallingPanel.tsx    # Demo contact search, duplicate/multi-number handling, confirmation & tel: link
-        ├── MessageReaderPanel.tsx # Demo messages, user pasted/shared text, Read/Stop/Repeat controls
-        └── ErrorBanner.tsx     # Accessible Telugu error and retry alert banner
+        ├── HeaderGreeting.tsx       # Telugu greeting and demo-mode header
+        ├── VoiceConsole.tsx         # Large microphone button, transcript, spoken response, fallback input
+        ├── CallingPanel.tsx         # Contact search, duplicate/multi-number handling, confirmation & tel: link
+        ├── ContactEditorScreen.tsx  # Caregiver contact setup, validation & phone import
+        ├── MessageReaderPanel.tsx   # Demo messages, user pasted/shared text, Read/Stop/Repeat controls
+        ├── BigConfirmationOverlay.tsx # Full-screen fallback buttons when auto-mic is blocked
+        └── ErrorBanner.tsx          # Accessible Telugu error and retry alert banner
 ```
 
 ---
@@ -123,10 +128,20 @@ docker compose down
 
 ---
 
+## Caregiver Contact Setup & Local Storage
+
+- A small **కాంటాక్టులు మార్చండి · Edit contacts** link at the bottom of the main screen opens the **Caregiver Contact Setup** screen (`src/components/ContactEditorScreen.tsx`) with a **Back** button.
+- Caregivers can **add, edit, and delete** contacts (name, relationship, Telugu name, comma-separated aliases, and one or more validated phone numbers), **reset to demo contacts**, or **delete all custom/imported contacts** (each with confirmation).
+- All contact changes are stored **strictly locally in browser `localStorage`** (`bujji_caregiver_contacts_v1`) and are **never uploaded** to any server.
+- Contacts are labeled **`Demo`**, **`Mine`**, or **`From your phone`** so demonstration entries stay clearly separated from caregiver-added or imported contacts.
+- **Phone Contact Picker (`Import contact from phone`)**: Uses the browser's `navigator.contacts.select(['name', 'tel'], { multiple: true })` API and is shown only when supported. **It requires Android Chrome served over HTTPS** (it will not appear on desktop browsers, iOS Safari, or plain HTTP). Imported contacts open in the editor so a caregiver can add relationships and voice aliases.
+
+---
+
 ## Demo Data vs. Real Device Features
 
 ### Features Using Demonstration Data (Fictional)
-- **Contacts (`src/data/demoData.ts`)**: `Amma (Lakshmi)`, `Nanna (Venkateswara Rao)`, `Wife (Padma)`, `Brother (Ravi)`, `Dr. Suresh`, `Suresh Neighbor`, `Sita`, `Ramesh`, and `Gopal` are local sample entries. No real phonebook contacts are read or collected.
+- **Contacts (`src/data/demoData.ts`)**: Preloaded sample entries (`Amma`, `Nanna`, `Wife`, `Brother`, `Dr. Suresh`, `Suresh Neighbor`, `Sita`, `Ramesh`, `Gopal`) are clearly labeled **`Demo`**. Caregivers can edit or add real family numbers locally via **Edit contacts**.
 - **Sample Messages (`src/data/demoData.ts`)**: The five preloaded messages (including a long doctor-advice message and an empty-body edge case) are demonstration samples only. Bujji does **not** access your real SMS inbox.
 - **User-Provided Messages**: Pasted or URL-shared messages stay strictly inside browser memory and are never uploaded to any external server.
 
@@ -163,6 +178,7 @@ Place generated `.mp3` files inside `public/audio/` using these exact filenames:
 | `no_more_messages` | `public/audio/no_more_messages.mp3` | ఇంక మెసేజ్లు లేవు |
 | `first_message_reached` | `public/audio/first_message_reached.mp3` | ఇదే మొదటి మెసేజ్. ముందువి ఏవీ లేవు. |
 | `stopped_reading` | `public/audio/stopped_reading.mp3` | సరే, చదవడం ఆపేశాను. |
+| `no_phone_on_device` | `public/audio/no_phone_on_device.mp3` | ఈ పరికరంలో ఫోన్ లేదు, ఫోన్లో ప్రయత్నించండి |
 | `confirm_call_contact-amma` | `public/audio/confirm_call_contact-amma.mp3` | అమ్మ, లక్ష్మి గారికి ఫోన్ చేయాలా? |
 | `confirm_call_contact-nanna` | `public/audio/confirm_call_contact-nanna.mp3` | నాన్న, వెంకటేశ్వర రావు గారికి ఫోన్ చేయాలా? |
 | `confirm_call_contact-wife` | `public/audio/confirm_call_contact-wife.mp3` | భార్య, పద్మ గారికి ఫోన్ చేయాలా? |
@@ -211,13 +227,14 @@ Place generated `.mp3` files inside `public/audio/` using these exact filenames:
 3. Rebuild (`npm run build` or `docker compose up --build`). Bujji will automatically detect and play the generated `.mp3` files with zero code changes.
 
 ### Current Limitations
-- Web browsers cannot silently place phone calls; after confirmation, Bujji opens the device's native phone dialer via a `tel:` link.
-- Web browsers cannot read incoming SMS messages or notifications automatically due to browser security sandboxes.
+- Web browsers cannot silently place phone calls; after confirmation, Bujji opens the device's native phone dialer via a `tel:` link (on desktop without a dialer, Bujji notifies the user `"ఈ పరికరంలో ఫోన్ లేదు, ఫోన్లో ప్రయత్నించండి"`).
+- Web browsers cannot read the full device phonebook by voice or read incoming SMS messages/notifications automatically due to browser security sandboxes.
+- The Contact Picker API requires **Android Chrome over HTTPS**; caregivers on other browsers can add contacts manually in **Edit contacts**, saved locally in `localStorage`.
 - Telugu `te-IN` Speech Recognition and Text-to-Speech quality depend on the browser and OS voice packs installed on the user's device (when unavailable, Bujji displays full Telugu text and uses a fallback voice).
 
 ### What Requires a Native Android Application in the Future
-To deliver the full hands-free experience for elderly users on smartphones, a future Android (Kotlin) app would use native OS permissions and APIs that browsers cannot access:
-1. **Contacts Provider (`READ_CONTACTS`)**: Sync real family contacts and custom relationship aliases locally on-device.
+Full phonebook and SMS access by voice (without caregiver pre-setup or pasting text) requires a **native Android application** (Kotlin) using OS permissions that web browsers cannot access:
+1. **Contacts Provider (`READ_CONTACTS`)**: Full phonebook search and calling by voice without manual caregiver entry or HTTPS Contact Picker prompts.
 2. **Direct Calling (`CALL_PHONE` / TelecomManager)**: Initiate confirmed calls directly or via speakerphone without an extra dialer tap.
-3. **Notification Listener / SMS Reader (`NotificationListenerService` / `READ_SMS`)**: Safely read incoming WhatsApp, SMS, or bank alerts aloud on command.
+3. **Notification Listener / SMS Reader (`NotificationListenerService` / `READ_SMS`)**: Safely read incoming SMS and messaging notifications aloud by voice.
 4. **Offline Wake-Word & On-Device Telugu ASR/TTS**: Always-ready `"బుజ్జి"` wake-word detection and reliable offline Telugu speech models even on low-bandwidth rural connections.
