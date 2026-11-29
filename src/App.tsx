@@ -677,42 +677,14 @@ export default function App() {
       updateCallState(readyState);
 
       speakResponse(
-        'సరే, ఫోన్ చేస్తున్నాను',
+        'సరే,ophone చేస్తున్నాను',
         `Calling ${contact.name} (${phone.number})...`,
         { phraseKey: PHRASE_KEYS.CONFIRM_YES_CALLING, sessionId },
       );
 
-      if (viaVoice) {
-        let blockedImmediately = false;
-        try {
-          if (dialerAnchorRef.current) {
-            dialerAnchorRef.current.href = sanitizeTelHref(phone.number);
-            dialerAnchorRef.current.click();
-          } else {
-            blockedImmediately = true;
-          }
-        } catch {
-          blockedImmediately = true;
-        }
-
-        if (blockedImmediately) {
-          handleTelBlockedFallback(readyState, sessionId);
-          return;
-        }
-
-        // On voice-initiated calls, dialer opens - don't treat as blocked
-        // Only check for manual clicks (viaVoice=false)
-      } else {
-        // Manual click fallback check - longer timeout for mobile
-        telCheckTimerRef.current = window.setTimeout(() => {
-          telCheckTimerRef.current = null;
-          if (sessionId !== flowSessionIdRef.current) return;
-          // Only fallback if page truly hidden (user switched apps)
-          if (document.visibilityState === 'hidden') {
-            handleTelBlockedFallback(readyState, sessionId);
-          }
-        }, 3000);
-      }
+      // Don't auto-click tel: link - it's blocked on mobile.
+      // Just show the ready_to_dial state with "Open Dialer" button.
+      // User taps it to open dialer reliably on all devices.
     },
     [
       clearTelCheckTimer,
