@@ -41,7 +41,7 @@ function getFallbackContacts(): Contact[] {
       relationshipEn: 'Amma',
       relationshipTe: 'అమ్మ',
       aliases: ['amma', 'ammaa', 'mother', 'mom'],
-      phones: [{ id: 'amma-mobile', type: 'mobile', labelTe: 'మొ Dumas', labelEn: 'Mobile', number: '+91 98480 12345' }],
+      phones: [{ id: 'amma-mobile', type: 'mobile', labelTe: 'మొబైల్', labelEn: 'Mobile', number: '+91 98480 12345' }],
       isDemo: true,
       origin: 'demo',
     },
@@ -53,7 +53,7 @@ function getFallbackContacts(): Contact[] {
       relationshipTe: 'నాన్న',
       aliases: ['nanna', 'father', 'dad'],
       phones: [
-        { id: 'nanna-mobile', type: 'mobile', labelTe: 'మొ Dumas', labelEn: 'Mobile', number: '+91 98480 23456' },
+        { id: 'nanna-mobile', type: 'mobile', labelTe: 'మొబైల్', labelEn: 'Mobile', number: '+91 98480 23456' },
         { id: 'nanna-home', type: 'home', labelTe: 'ఇంటి నంబర్', labelEn: 'Home', number: '+91 40 2345 6789' },
       ],
       isDemo: true,

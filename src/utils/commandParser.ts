@@ -153,18 +153,22 @@ const SENDER_STOPWORDS = [
   's',
 ];
 
-const YES_WORDS = [
+const STRICT_YES_WORDS = [
   'అవును',
   'ఔను',
   'అవునండి',
   'అవునండీ',
   'సరే',
-  'చేయి',
-  'చెయ్యి',
-  'చదువు',
   'yes',
   'haan',
   'ho',
+];
+
+const YES_WORDS = [
+  ...STRICT_YES_WORDS,
+  'చేయి',
+  'చెయ్యి',
+  'చదువు',
 ];
 
 const NO_WORDS = [
@@ -257,7 +261,7 @@ export function parseYesNoResponse(rawText: string): YesNoResult {
 
   const hasYes =
     YES_WORDS.includes(normalized) ||
-    tokens.some((token) => YES_WORDS.includes(token));
+    tokens.some((token) => STRICT_YES_WORDS.includes(token));
   const hasNo =
     NO_WORDS.includes(normalized) ||
     tokens.some((token) => NO_WORDS.includes(token));

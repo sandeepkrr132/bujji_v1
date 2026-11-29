@@ -16,7 +16,7 @@ function normalizeToken(value: string): string {
 }
 
 function stripCommonSuffixes(token: string): string {
-  return stripTeluguSuffixes(token);
+  return stripTeluguSuffixes(normalizeToken(token));
 }
 
 /**

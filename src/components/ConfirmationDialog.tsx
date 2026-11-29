@@ -1,8 +1,9 @@
-import { type ReactNode, forwardRef, type ForwardedRef } from 'react';
+import { type ReactNode, forwardRef } from 'react';
 
 interface DialogButton {
   label: string;
   onClick: () => void;
+  href?: string;
   icon: ReactNode;
   variant: 'primary' | 'secondary' | 'danger';
   size?: 'large' | 'medium';
@@ -42,6 +43,7 @@ const ConfirmationDialog = forwardRef<HTMLDivElement, ConfirmationDialogProps>(
     return (
       <div
         ref={ref}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirmation-title"
@@ -60,25 +62,45 @@ const ConfirmationDialog = forwardRef<HTMLDivElement, ConfirmationDialogProps>(
         </div>
 
         <div className="flex-1 grid gap-4 min-h-0" style={{ gridTemplateRows: `repeat(${buttons.length}, 1fr)` }}>
-          {buttons.map((button, idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={button.onClick}
-              aria-label={button.ariaLabel}
-              className={`cursor-pointer active:scale-[0.99] transition-transform ${VARIANT_STYLES[button.variant]} ${SIZE_STYLES[button.size ?? 'large']}`}
-            >
-              <span className={button.size === 'medium' ? 'w-8 h-8' : 'w-14 h-14 sm:w-16 sm:h-16'} aria-hidden="true">
-                {button.icon}
-              </span>
-              <span className={`font-bold ${button.size === 'medium' ? 'text-2xl sm:text-3xl' : 'text-4xl sm:text-5xl'}`}>
-                {button.label}
-              </span>
-              <span className={`font-semibold ${button.size === 'medium' ? 'text-base sm:text-lg' : 'text-lg sm:text-xl'}`}>
-                {button.variant === 'primary' && '✓'}
-              </span>
-            </button>
-          ))}
+          {buttons.map((button, idx) => {
+            const sharedClass = `cursor-pointer active:scale-[0.99] transition-transform ${VARIANT_STYLES[button.variant]} ${SIZE_STYLES[button.size ?? 'large']}`;
+            const content = (
+              <>
+                <span className={button.size === 'medium' ? 'w-8 h-8' : 'w-14 h-14 sm:w-16 sm:h-16'} aria-hidden="true">
+                  {button.icon}
+                </span>
+                <span className={`font-bold ${button.size === 'medium' ? 'text-2xl sm:text-3xl' : 'text-4xl sm:text-5xl'}`}>
+                  {button.label}
+                </span>
+              </>
+            );
+
+            if (button.href) {
+              return (
+                <a
+                  key={idx}
+                  href={button.href}
+                  onClick={() => window.setTimeout(() => button.onClick(), 80)}
+                  aria-label={button.ariaLabel}
+                  className={sharedClass}
+                >
+                  {content}
+                </a>
+              );
+            }
+
+            return (
+              <button
+                key={idx}
+                type="button"
+                onClick={button.onClick}
+                aria-label={button.ariaLabel}
+                className={sharedClass}
+              >
+                {content}
+              </button>
+            );
+          })}
         </div>
       </div>
     );

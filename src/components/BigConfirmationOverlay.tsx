@@ -81,11 +81,12 @@ export function BigConfirmationOverlay({
         ref={dialogRef}
         title={contact.relationshipTe
           ? `${contact.relationshipTe}, ${contact.teluguName} గారికి ఫోన్ చేయాలా?`
-          : `${contact.teluguName} గారికి phone చేయాలా?`}
+          : `${contact.teluguName} గారికి ఫోన్ చేయాలా?`}
         subtitle={`${contact.name} · ${phone.number}`}
         buttons={[
           {
             label: 'అవును',
+            href: sanitizeTelHref(phone.number),
             onClick: onConfirmCallViaOverlay,
             icon: <PhoneCall />,
             variant: 'primary',
@@ -96,7 +97,7 @@ export function BigConfirmationOverlay({
             onClick: onCancel,
             icon: <X />,
             variant: 'danger',
-            ariaLabel: 'వద్దు, phone చేయొద్దు (No, cancel call)',
+            ariaLabel: 'వద్దు, ఫోన్ చేయొద్దు (No, cancel call)',
           },
         ]}
       />
@@ -139,7 +140,7 @@ export function BigConfirmationOverlay({
             icon: <PhoneOff />,
             variant: 'danger',
             size: 'medium',
-            ariaLabel: 'వద్దు, teléfono రద్దు చేయండి (Cancel call)',
+            ariaLabel: 'వద్దు, ఫోన్ రద్దు చేయండి (Cancel call)',
           },
         ]}
       />

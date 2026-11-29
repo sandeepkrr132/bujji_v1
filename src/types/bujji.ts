@@ -37,6 +37,14 @@ export interface VoiceMessage {
 
 export type ActivePanel = 'calling' | 'messages';
 
+export type ConversationState =
+  | 'idle'
+  | 'awaiting_command'
+  | 'awaiting_contact_name'
+  | 'awaiting_call_confirmation'
+  | 'awaiting_contact_choice'
+  | 'reading_messages';
+
 export type CallFlowStatus =
   | 'idle'
   | 'awaiting_contact_name'

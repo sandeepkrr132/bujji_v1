@@ -145,7 +145,7 @@ export function CallingPanel({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <a
                 href={sanitizeTelHref(callState.selectedPhone.number)}
-                onClick={onConfirmCall}
+                onClick={() => window.setTimeout(() => onConfirmCall(), 80)}
                 aria-label={`అవును, ${callState.selectedContact.teluguName} గారికి ఫోన్ చేయండి (Yes, call ${callState.selectedContact.name})`}
                 className="min-h-[60px] px-5 py-3 rounded-xl bg-emerald-700 text-white text-xl font-bold inline-flex items-center justify-center gap-2 hover:bg-emerald-800 active:scale-[0.98] transition-transform"
               >
@@ -309,12 +309,26 @@ export function CallingPanel({
               </p>
               {callState.fallbackReason === 'tel_blocked' && (
                 <div className="mt-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950">
-                  <p className="text-base sm:text-lg font-bold">
-                    ఈ పరికరంలో ఫోన్ లేదు, ఫోన్లో ప్రయత్నించండి
-                  </p>
-                  <p className="text-xs sm:text-sm text-amber-900">
-                    No phone dialer app opened on this device. Please try on a mobile phone.
-                  </p>
+                  {typeof navigator !== 'undefined' &&
+                  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ? (
+                    <>
+                      <p className="text-base sm:text-lg font-bold">
+                        ఫోన్ డయలర్ తెరవడానికి కింద ఉన్న ఆకుపచ్చ బటన్ నొక్కండి
+                      </p>
+                      <p className="text-xs sm:text-sm text-amber-900">
+                        Browser blocked automatic dialing from voice. Tap Open Dialer below to place the call.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-base sm:text-lg font-bold">
+                        ఈ పరికరంలో ఫోన్ లేదు, ఫోన్లో ప్రయత్నించండి
+                      </p>
+                      <p className="text-xs sm:text-sm text-amber-900">
+                        No phone dialer app opened on this device. Please try on a mobile phone.
+                      </p>
+                    </>
+                  )}
                 </div>
               )}
             </div>
