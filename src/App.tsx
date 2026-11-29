@@ -699,15 +699,20 @@ export default function App() {
           handleTelBlockedFallback(readyState, sessionId);
           return;
         }
-      }
 
-      telCheckTimerRef.current = window.setTimeout(() => {
-        telCheckTimerRef.current = null;
-        if (sessionId !== flowSessionIdRef.current) return;
-        if (document.visibilityState === 'visible' && document.hasFocus()) {
-          handleTelBlockedFallback(readyState, sessionId);
-        }
-      }, 900);
+        // On voice-initiated calls, dialer opens - don't treat as blocked
+        // Only check for manual clicks (viaVoice=false)
+      } else {
+        // Manual click fallback check - longer timeout for mobile
+        telCheckTimerRef.current = window.setTimeout(() => {
+          telCheckTimerRef.current = null;
+          if (sessionId !== flowSessionIdRef.current) return;
+          // Only fallback if page truly hidden (user switched apps)
+          if (document.visibilityState === 'hidden') {
+            handleTelBlockedFallback(readyState, sessionId);
+          }
+        }, 3000);
+      }
     },
     [
       clearTelCheckTimer,
